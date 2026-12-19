@@ -147,8 +147,12 @@ val shadedMod = tasks.named<ShadowJar>("shadowJar") {
 tasks.test {
     useJUnitPlatform()
     val shadedJar = shadedMod.flatMap { it.archiveFile }
+    val testedJar = providers.gradleProperty("webctcTestJar").orNull?.let(rootProject::file)
+        ?: shadedJar.get().asFile
     inputs.file(shadedJar)
-    systemProperty("webctc.shadedJar", shadedJar.get().asFile.absolutePath)
+    inputs.file(testedJar)
+    mustRunAfter("reobfJar")
+    systemProperty("webctc.shadedJar", testedJar.absolutePath)
 }
 
 tasks.register<Jar>("slimJar") {
