@@ -9,6 +9,7 @@ import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.response.*
 import io.ktor.server.sessions.*
 import io.ktor.server.websocket.*
+import io.ktor.websocket.WebSocketDeflateExtension
 import org.webctc.common.types.kotlinxJson
 import org.webctc.adapter.http.auth.WebAuthnChallenge
 import java.security.SecureRandom
@@ -21,6 +22,12 @@ internal fun Application.installWebCTCServerPlugins() {
         pingPeriod = 15.seconds
         timeout = 5.seconds
         contentConverter = KotlinxWebsocketSerializationConverter(kotlinxJson)
+        extensions {
+            install(WebSocketDeflateExtension) {
+                compressIfBiggerThan(1024)
+                maxInflatedFrameSize = 1024 * 1024
+            }
+        }
     }
     install(ContentNegotiation) {
         json(kotlinxJson)
