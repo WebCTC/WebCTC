@@ -19,6 +19,8 @@ import org.webctc.common.types.rail.*
 import org.webctc.common.types.toPosInt
 import org.webctc.openapi.OpenApiRoute
 import org.webctc.router.WebCTCRouter
+import java.lang.invoke.MethodHandle
+import java.lang.invoke.MethodHandles
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -85,9 +87,10 @@ fun TileEntityLargeRailCore.getRailMaps(): List<IRailMapData> {
     return this.allRailMaps.map { it.toData() }
 }
 
-private val isOpenField = RailMapSwitch::class.java.getDeclaredField("isOpen").apply {
-    isAccessible = true
-}
+private val isOpenGetter: MethodHandle = RailMapSwitch::class.java
+    .getDeclaredField("isOpen")
+    .apply { isAccessible = true }
+    .let { MethodHandles.lookup().unreflectGetter(it) }
 
 fun RailMap.toData(): IRailMapData {
     return if (this is RailMapSwitch) this.toData()
@@ -111,7 +114,7 @@ fun RailMapSwitch.toData(): IRailMapData {
             this.startRP.getNeighborPosData(),
             this.endRP.getNeighborPosData()
         ),
-        !isOpenField[this].toString().toBoolean()
+        !isOpenGetter.invoke(this).toString().toBoolean()
     )
 }
 
