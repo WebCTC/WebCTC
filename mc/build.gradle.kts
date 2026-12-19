@@ -12,6 +12,9 @@ plugins {
     id("com.gtnewhorizons.gtnhconvention")
 }
 
+// RetroFuturaGradle already provides the official Forge Maven, including legacy Scala jars.
+repositories.findByName("OvermindDL1 Forge repo mirror")?.let { repositories.remove(it) }
+
 ksp {
     // The processor resolves its compiler dependencies separately from the Java 8 server runtime.
     arg("apolloService", "webctc")
