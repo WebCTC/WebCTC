@@ -5,6 +5,7 @@ import kotlinx.html.dom.serialize
 plugins {
     kotlin("multiplatform")
     kotlin("plugin.js-plain-objects")
+    id("com.apollographql.apollo") version "5.2.0"
 }
 
 buildscript {
@@ -46,6 +47,7 @@ kotlin {
                 implementation(ktorCl("websockets"))
                 implementation(ktorCl("content-negotiation"))
                 implementation(ktor("serialization-kotlinx-json"))
+                implementation("com.apollographql.apollo:apollo-runtime:5.2.0")
 
                 implementation(kotlinWrappers.react)
                 implementation(kotlinWrappers.reactDom)
@@ -65,6 +67,20 @@ kotlin {
     compilerOptions {
         optIn.add("kotlin.uuid.ExperimentalUuidApi")
     }
+}
+
+apollo {
+    service("webctc") {
+        packageName.set("org.webctc.front.graphql")
+        srcDir("src/main/graphql")
+        schemaFile.set(project(":mc").layout.buildDirectory.file("generated/ksp/main/resources/webctcSchema.graphqls"))
+        mapScalarToKotlinLong("Long")
+        mapScalar("JSON", "org.webctc.common.types.rail.IRailMapData")
+    }
+}
+
+tasks.named("generateWebctcApolloSources") {
+    dependsOn(":mc:kspKotlin")
 }
 
 tasks.named("jsProcessResources") {
