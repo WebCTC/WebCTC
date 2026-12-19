@@ -3,6 +3,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     kotlin("multiplatform")
     kotlin("plugin.serialization")
+    id("com.google.devtools.ksp")
+    id("io.kotest") version "6.1.11"
 }
 
 val serializationVersion = extra["kotlinx.serialization.version"] as String
@@ -14,13 +16,25 @@ kotlin {
     }
     js {
         binaries.executable()
-        browser { }
+        browser {
+            testTask {
+                useKarma {
+                    useChromeHeadless()
+                }
+            }
+        }
     }
 
     sourceSets {
         val commonMain by getting {
             dependencies {
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:$serializationVersion")
+            }
+        }
+        val jsTest by getting {
+            dependencies {
+                implementation("io.kotest:kotest-framework-engine:6.1.11")
+                implementation("io.kotest:kotest-assertions-core:6.1.11")
             }
         }
     }
