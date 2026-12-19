@@ -1,0 +1,899 @@
+schema {
+  query: Query
+  mutation: Mutation
+  subscription: Subscription
+}
+
+scalar Long
+
+enum PositionTool {
+  BLOCK
+
+  SIGNAL
+}
+
+enum TeConActionKind {
+  REQUEST
+
+  RETURN
+}
+
+enum TeConOperationKind {
+  RESERVE
+
+  REDSTONE
+
+  JAVASCRIPT
+}
+
+enum TeConRuntimeSide {
+  L
+
+  R
+}
+
+enum TeConShapeKind {
+  RAIL_LINE
+
+  RAIL_POLY_LINE
+
+  RECT_BOX
+
+  FREE_TEXT
+
+  SIGNAL
+
+  TRAIN_NUMBER
+
+  LEVER
+
+  ROUTE
+}
+
+enum TeConSideKind {
+  DISABLED
+
+  DIRECT
+
+  SELECT
+}
+
+enum WaypointRangeKind {
+  CIRCLE
+
+  RECTANGLE
+}
+
+type ControlCarState {
+  pos: WorldPosition!
+
+  name: String!
+
+  driver: String!
+
+  doorOpen: Boolean!
+}
+
+type FormationState {
+  id: Long!
+
+  carCount: Int!
+
+  driver: String!
+
+  speed: Float!
+
+  controlCar: ControlCarState
+}
+
+type FormationStateBatch {
+  epoch: String!
+
+  snapshot: Boolean!
+
+  entries: [FormationStateEntry!]!
+}
+
+type FormationStateEntry {
+  key: Long!
+
+  seq: Long!
+
+  value: FormationState
+}
+
+type KeyedPosition {
+  x: Int!
+
+  y: Int!
+
+  z: Int!
+
+  key: String!
+}
+
+type Mutation {
+  startPositionSelection(target: ID!, tool: PositionTool!): Boolean!
+
+  createRailGroup: RailGroupDefinition!
+
+  saveRailGroup(id: ID!, input: RailGroupInput!): RailGroupDefinition!
+
+  deleteRailGroup(id: ID!): Boolean!
+
+  createFolder: RailGroupFolderDefinition!
+
+  saveFolder(id: ID!, input: RailGroupFolderInput!): RailGroupFolderDefinition!
+
+  deleteFolder(id: ID!): Boolean!
+
+  saveWaypoint(id: ID!, input: WaypointInput!): Waypoint!
+
+  deleteWaypoint(id: ID!): Boolean!
+
+  createTeCon: TeConDefinition!
+
+  saveTeCon(id: ID!, input: TeConInput!): Boolean!
+
+  deleteTeCon(id: ID!): Boolean!
+
+  operateTeCon(id: ID!, request: TeConOperateInput!): TeConOperateResult!
+}
+
+type Position {
+  x: Int!
+
+  y: Int!
+
+  z: Int!
+}
+
+type PositionSelectionBatch {
+  epoch: String!
+
+  snapshot: Boolean!
+
+  entries: [PositionSelectionEntry!]!
+}
+
+type PositionSelectionEntry {
+  key: Position!
+
+  seq: Long!
+
+  value: Long
+}
+
+type Query {
+  teCons: [TeConDefinition!]!
+
+  subscriptionService: Boolean!
+
+  editRails: [RailState!]!
+
+  editSignals: [SignalState!]!
+
+  railGroupDefinitions: [RailGroupDefinition!]!
+
+  railGroupDefinition(id: ID!): RailGroupDefinition
+
+  railGroupFolders: [RailGroupFolderDefinition!]!
+
+  waypoints: [Waypoint!]!
+
+  teCon(id: ID!): TeConDefinition
+}
+
+type RailGroupDefinition {
+  uuid: ID!
+
+  name: String!
+
+  railPosList: [Position!]!
+
+  rsPosList: [KeyedPosition!]!
+
+  nextRailGroupList: [ID!]!
+
+  displayPosList: [Position!]!
+
+  switchSettings: [RailSwitchSetting!]!
+
+  signalLevel: Int!
+
+  folderUuid: ID
+}
+
+type RailGroupFolderDefinition {
+  uuid: ID!
+
+  name: String!
+
+  parentUuid: ID
+}
+
+type RailGroupState {
+  uuid: ID!
+
+  locked: Boolean!
+
+  reserved: Boolean!
+
+  trainOnRail: Boolean!
+
+  trainName: String
+}
+
+type RailGroupStateBatch {
+  epoch: String!
+
+  snapshot: Boolean!
+
+  entries: [RailGroupStateEntry!]!
+}
+
+type RailGroupStateEntry {
+  key: ID!
+
+  seq: Long!
+
+  value: RailGroupState
+}
+
+type RailMap {
+  startRP: RailPosition!
+
+  endRP: RailPosition!
+
+  length: Float!
+
+  neighborPos: RailNeighbors!
+
+  isNotActive: Boolean
+}
+
+type RailNeighbors {
+  startRP: Position!
+
+  endRP: Position!
+}
+
+type RailPosition {
+  blockX: Int!
+
+  blockY: Int!
+
+  blockZ: Int!
+
+  switchType: Int!
+
+  direction: Int!
+
+  height: Int!
+
+  posX: Float!
+
+  posY: Float!
+
+  posZ: Float!
+}
+
+type RailSettingEntry {
+  key: String!
+
+  value: Boolean!
+}
+
+type RailState {
+  pos: Position!
+
+  isTrainOnRail: Boolean!
+
+  railMaps: [RailMap!]!
+
+  turning: Boolean!
+}
+
+type RailStateBatch {
+  epoch: String!
+
+  snapshot: Boolean!
+
+  entries: [RailStateEntry!]!
+}
+
+type RailStateEntry {
+  key: Position!
+
+  seq: Long!
+
+  value: RailState
+}
+
+type RailSwitchSetting {
+  name: String!
+
+  switchRsPos: [Position!]!
+
+  settingMap: [RailSettingEntry!]!
+}
+
+type SignalState {
+  pos: Position!
+
+  rotation: Float!
+
+  signalLevel: Int!
+
+  blockDirection: Int!
+
+  modelName: String!
+}
+
+type SignalStateBatch {
+  epoch: String!
+
+  snapshot: Boolean!
+
+  entries: [SignalStateEntry!]!
+}
+
+type SignalStateEntry {
+  key: Position!
+
+  seq: Long!
+
+  value: SignalState
+}
+
+type Subscription {
+  positions(request: PositionSubscription!, target: ID!, tool: PositionTool!): PositionSelectionBatch!
+
+  rails(request: PositionSubscription!): RailStateBatch!
+
+  signals(request: PositionSubscription!): SignalStateBatch!
+
+  formations(request: FormationSubscription!): FormationStateBatch!
+
+  railGroups(request: RailGroupSubscription!): RailGroupStateBatch!
+
+  teConRuntime(target: ID!, epoch: String, seq: Long): TeConRuntimeBatch!
+}
+
+type TeConActionDefinition {
+  routeId: String
+
+  name: String!
+
+  requireNoTrainToCancel: Boolean!
+
+  operations: [TeConOperation!]!
+}
+
+type TeConDefinition {
+  uuid: ID!
+
+  name: String!
+
+  parts: [TeConShape!]!
+}
+
+type TeConOperateResult {
+  ok: Boolean!
+
+  message: String!
+
+  leverStates: [TeConRuntimeLever!]!
+}
+
+type TeConOperation {
+  kind: TeConOperationKind!
+
+  chain: TeConRailChain
+
+  key: String
+
+  reservedRedStonePosSet: [Position!]
+
+  lockedRedStonePosSet: [Position!]
+
+  redStonePosSet: [Position!]
+
+  script: String
+}
+
+type TeConPoint {
+  x: Int!
+
+  y: Int!
+}
+
+type TeConRailChain {
+  railGroupIds: [ID!]!
+
+  key: String!
+}
+
+type TeConRuntimeBatch {
+  target: ID!
+
+  epoch: String!
+
+  snapshot: Boolean!
+
+  entries: [TeConRuntimeEntry!]!
+}
+
+type TeConRuntimeEntry {
+  seq: Long!
+
+  leverStates: [TeConRuntimeLever!]
+}
+
+type TeConRuntimeLever {
+  leverId: String!
+
+  activeSide: TeConRuntimeSide
+
+  routeId: String
+
+  actionName: String!
+
+  cancelable: Boolean!
+}
+
+type TeConShape {
+  kind: TeConShapeKind!
+
+  pos: TeConPoint!
+
+  zIndex: Int!
+
+  start: TeConPoint
+
+  end: TeConPoint
+
+  points: [TeConPoint!]
+
+  railGroupIds: [ID!]
+
+  text: String
+
+  size: Int
+
+  color: String
+
+  anchor: String
+
+  signalPos: Position
+
+  rotation: Int
+
+  id: String
+
+  name: String
+
+  left: TeConSide
+
+  right: TeConSide
+}
+
+type TeConSide {
+  kind: TeConSideKind!
+
+  actions: [TeConActionDefinition!]!
+}
+
+type Waypoint {
+  identifyName: ID!
+
+  displayName: String!
+
+  pos: WaypointPoint!
+
+  range: WaypointRange!
+}
+
+type WaypointPoint {
+  x: Float!
+
+  y: Float!
+
+  z: Float!
+}
+
+type WaypointRange {
+  kind: WaypointRangeKind!
+
+  center: WaypointPoint
+
+  radius: Float
+
+  start: WaypointPoint
+
+  end: WaypointPoint
+}
+
+type WorldPosition {
+  x: Float!
+
+  y: Float!
+
+  z: Float!
+}
+
+input FormationCursor {
+  key: Long!
+
+  seq: Long!
+}
+
+input FormationSubscription {
+  keys: [Long!]
+
+  epoch: String
+
+  cursors: [FormationCursor!]! = []
+}
+
+input KeyedPositionInput {
+  x: Int!
+
+  y: Int!
+
+  z: Int!
+
+  key: String!
+}
+
+input PositionCursor {
+  key: PositionInput!
+
+  seq: Long!
+}
+
+input PositionInput {
+  x: Int!
+
+  y: Int!
+
+  z: Int!
+}
+
+input PositionSubscription {
+  keys: [PositionInput!]
+
+  epoch: String
+
+  cursors: [PositionCursor!]! = []
+}
+
+input RailGroupCursor {
+  key: ID!
+
+  seq: Long!
+}
+
+input RailGroupFolderInput {
+  name: String!
+
+  parentUuid: ID
+}
+
+input RailGroupInput {
+  name: String!
+
+  railPosList: [PositionInput!]!
+
+  rsPosList: [KeyedPositionInput!]!
+
+  nextRailGroupList: [ID!]!
+
+  displayPosList: [PositionInput!]!
+
+  switchSettings: [RailSwitchSettingInput!]!
+
+  folderUuid: ID
+}
+
+input RailGroupSubscription {
+  keys: [ID!]
+
+  epoch: String
+
+  cursors: [RailGroupCursor!]! = []
+}
+
+input RailSettingEntryInput {
+  key: String!
+
+  value: Boolean!
+}
+
+input RailSwitchSettingInput {
+  name: String!
+
+  switchRsPos: [PositionInput!]!
+
+  settingMap: [RailSettingEntryInput!]!
+}
+
+input TeConActionInput {
+  routeId: String
+
+  name: String!
+
+  requireNoTrainToCancel: Boolean!
+
+  operations: [TeConOperationInput!]!
+}
+
+input TeConInput {
+  name: String!
+
+  parts: [TeConShapeInput!]!
+}
+
+input TeConOperateInput {
+  leverId: String!
+
+  side: TeConRuntimeSide!
+
+  routeId: String
+
+  actionType: TeConActionKind!
+}
+
+input TeConOperationInput {
+  kind: TeConOperationKind!
+
+  chain: TeConRailChainInput
+
+  key: String
+
+  reservedRedStonePosSet: [PositionInput!]
+
+  lockedRedStonePosSet: [PositionInput!]
+
+  redStonePosSet: [PositionInput!]
+
+  script: String
+}
+
+input TeConPointInput {
+  x: Int!
+
+  y: Int!
+}
+
+input TeConRailChainInput {
+  railGroupIds: [ID!]!
+
+  key: String!
+}
+
+input TeConShapeInput {
+  kind: TeConShapeKind!
+
+  pos: TeConPointInput!
+
+  zIndex: Int!
+
+  start: TeConPointInput
+
+  end: TeConPointInput
+
+  points: [TeConPointInput!]
+
+  railGroupIds: [ID!]
+
+  text: String
+
+  size: Int
+
+  color: String
+
+  anchor: String
+
+  signalPos: PositionInput
+
+  rotation: Int
+
+  id: String
+
+  name: String
+
+  left: TeConSideInput
+
+  right: TeConSideInput
+}
+
+input TeConSideInput {
+  kind: TeConSideKind!
+
+  actions: [TeConActionInput!]!
+}
+
+input WaypointInput {
+  identifyName: ID!
+
+  displayName: String!
+
+  pos: WaypointPointInput!
+
+  range: WaypointRangeInput!
+}
+
+input WaypointPointInput {
+  x: Float!
+
+  y: Float!
+
+  z: Float!
+}
+
+input WaypointRangeInput {
+  kind: WaypointRangeKind!
+
+  center: WaypointPointInput
+
+  radius: Float
+
+  start: WaypointPointInput
+
+  end: WaypointPointInput
+}
+
+type __Schema {
+  description: String
+
+  types: [__Type!]!
+
+  queryType: __Type!
+
+  mutationType: __Type
+
+  subscriptionType: __Type
+
+  directives: [__Directive!]!
+}
+
+type __Type {
+  kind: __TypeKind!
+
+  name: String
+
+  description: String
+
+  fields(includeDeprecated: Boolean = false): [__Field!]
+
+  interfaces: [__Type!]
+
+  possibleTypes: [__Type!]
+
+  enumValues(includeDeprecated: Boolean = false): [__EnumValue!]
+
+  inputFields(includeDeprecated: Boolean = false): [__InputValue!]
+
+  ofType: __Type
+
+  specifiedByURL: String
+}
+
+enum __TypeKind {
+  SCALAR
+
+  OBJECT
+
+  INTERFACE
+
+  UNION
+
+  ENUM
+
+  INPUT_OBJECT
+
+  LIST
+
+  NON_NULL
+}
+
+type __Field {
+  name: String!
+
+  description: String
+
+  args(includeDeprecated: Boolean = false): [__InputValue!]!
+
+  type: __Type!
+
+  isDeprecated: Boolean!
+
+  deprecationReason: String
+}
+
+type __InputValue {
+  name: String!
+
+  description: String
+
+  type: __Type!
+
+  defaultValue: String
+
+  isDeprecated: Boolean!
+
+  deprecationReason: String
+}
+
+type __EnumValue {
+  name: String!
+
+  description: String
+
+  isDeprecated: Boolean!
+
+  deprecationReason: String
+}
+
+type __Directive {
+  name: String!
+
+  description: String
+
+  locations: [__DirectiveLocation!]!
+
+  args(includeDeprecated: Boolean = false): [__InputValue!]!
+
+  isRepeatable: Boolean!
+}
+
+enum __DirectiveLocation {
+  QUERY
+
+  MUTATION
+
+  SUBSCRIPTION
+
+  FIELD
+
+  FRAGMENT_DEFINITION
+
+  FRAGMENT_SPREAD
+
+  INLINE_FRAGMENT
+
+  VARIABLE_DEFINITION
+
+  SCHEMA
+
+  SCALAR
+
+  OBJECT
+
+  FIELD_DEFINITION
+
+  ARGUMENT_DEFINITION
+
+  INTERFACE
+
+  UNION
+
+  ENUM
+
+  ENUM_VALUE
+
+  INPUT_OBJECT
+
+  INPUT_FIELD_DEFINITION
+}
+
+directive @skip (if: Boolean!) on FIELD|FRAGMENT_SPREAD|INLINE_FRAGMENT
+
+directive @include (if: Boolean!) on FIELD|FRAGMENT_SPREAD|INLINE_FRAGMENT
+
+directive @deprecated (reason: String! = "No longer supported") on FIELD_DEFINITION|ARGUMENT_DEFINITION|INPUT_FIELD_DEFINITION|ENUM_VALUE
+
+directive @defer (label: String, if: Boolean! = true) on FRAGMENT_SPREAD|INLINE_FRAGMENT
+
+directive @specifiedBy (url: String!) on SCALAR

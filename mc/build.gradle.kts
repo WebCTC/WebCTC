@@ -18,6 +18,50 @@ ksp {
     arg("apolloPackageName", "org.webctc.adapter.graphql.generated")
 }
 
+val generatedGraphqlSchema = layout.buildDirectory.file("generated/ksp/main/resources/webctcSchema.graphqls")
+val graphqlSchemaSnapshot = rootProject.layout.projectDirectory.file("schema/webctc.graphqls")
+val updateGraphqlSchemaCommand = "./gradlew :mc:updateGraphqlSchema"
+
+fun readGraphqlSchema(file: File): String = file.readText().replace("\r\n", "\n")
+
+fun readGeneratedGraphqlSchema(file: File): String {
+    if (!file.isFile) {
+        throw GradleException("KSP did not generate ${file.name}. Run ./gradlew :mc:kspKotlin --rerun and check the KSP output.")
+    }
+    return readGraphqlSchema(file)
+}
+
+val updateGraphqlSchema by tasks.registering {
+    group = "build"
+    description = "Updates the checked-in GraphQL SDL snapshot from KSP."
+    dependsOn("kspKotlin")
+    inputs.files(generatedGraphqlSchema)
+    outputs.file(graphqlSchemaSnapshot)
+
+    doLast {
+        val sdl = readGeneratedGraphqlSchema(generatedGraphqlSchema.get().asFile)
+        val snapshot = graphqlSchemaSnapshot.asFile
+        snapshot.parentFile.mkdirs()
+        snapshot.writeText(sdl)
+    }
+}
+
+tasks.register("checkGraphqlSchema") {
+    group = "verification"
+    description = "Checks that the GraphQL SDL snapshot matches the current KSP output."
+    dependsOn("kspKotlin")
+    mustRunAfter(updateGraphqlSchema)
+    inputs.files(generatedGraphqlSchema, graphqlSchemaSnapshot)
+
+    doLast {
+        val sdl = readGeneratedGraphqlSchema(generatedGraphqlSchema.get().asFile)
+        val snapshot = graphqlSchemaSnapshot.asFile
+        if (!snapshot.isFile || readGraphqlSchema(snapshot) != sdl) {
+            throw GradleException("schema/webctc.graphqls is missing or differs from the generated SDL. Run $updateGraphqlSchemaCommand and commit the updated snapshot.")
+        }
+    }
+}
+
 val apolloExecutionSources by configurations.creating {
     isCanBeConsumed = false
     isTransitive = false
