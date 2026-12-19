@@ -33,6 +33,7 @@ import org.webctc.plugin.webauthn.WebAuthnChallenge
 import org.webctc.railgroup.RailGroupData
 import org.webctc.railgroup.getState
 import org.webctc.router.AuthRouter
+import org.webctc.router.GraphQLRouter
 import org.webctc.router.RouterManager
 import org.webctc.router.SpaRouter
 import org.webctc.router.api.*
@@ -63,39 +64,7 @@ class WebCTCCore {
 
     @Mod.EventHandler
     fun init(event: FMLInitializationEvent) {
-        PluginManager.registerPlugin {
-            install(Compression)
-            install(WebSockets) {
-                pingPeriod = 15.seconds
-                timeout = 5.seconds
-                contentConverter = KotlinxWebsocketSerializationConverter(kotlinxJson)
-            }
-            install(ContentNegotiation) {
-                json(kotlinxJson)
-            }
-            val secretEncryptKey = SecureRandom.getInstanceStrong().generateSeed(16)
-            val secretSignKey = SecureRandom.getInstanceStrong().generateSeed(16)
-            install(Sessions) {
-                cookie<UserSession>("user-session", SessionStorageMemory()) {
-                    cookie.path = "/"
-                    cookie.maxAgeInSeconds = 60 * 60 * 6
-                    transform(SessionTransportTransformerEncrypt(secretEncryptKey, secretSignKey))
-                }
-                cookie<WebAuthnChallenge>("webauthn-challenge", SessionStorageMemory()) {
-                    transform(SessionTransportTransformerEncrypt(secretEncryptKey, secretSignKey))
-                }
-            }
-            install(Authentication) {
-                session<UserSession>("auth-session") {
-                    validate { session ->
-                        if (session.uuid.toString().isNotEmpty()) session else null
-                    }
-                    challenge {
-                        call.respondRedirect("/login")
-                    }
-                }
-            }
-        }
+        PluginManager.registerPlugin(Application::installWebCTCServerPlugins)
 
         RouterManager.registerRouter("/", SpaRouter())
         RouterManager.registerRouter("/api", ApiRouter())
@@ -107,6 +76,7 @@ class WebCTCCore {
         RouterManager.registerRouter("/api/railgroups", RailGroupRouter())
         RouterManager.registerRouter("/api/tecons", TeConRouter())
         RouterManager.registerRouter("/auth", AuthRouter())
+        RouterManager.registerRouter("/graphql", GraphQLRouter())
     }
 
     @Serializable
@@ -205,5 +175,39 @@ class WebCTCCore {
 
         @Mod.Instance
         lateinit var INSTANCE: WebCTCCore
+    }
+}
+
+internal fun Application.installWebCTCServerPlugins() {
+    install(Compression)
+    install(WebSockets) {
+        pingPeriod = 15.seconds
+        timeout = 5.seconds
+        contentConverter = KotlinxWebsocketSerializationConverter(kotlinxJson)
+    }
+    install(ContentNegotiation) {
+        json(kotlinxJson)
+    }
+    val secretEncryptKey = SecureRandom.getInstanceStrong().generateSeed(16)
+    val secretSignKey = SecureRandom.getInstanceStrong().generateSeed(16)
+    install(Sessions) {
+        cookie<WebCTCCore.UserSession>("user-session", SessionStorageMemory()) {
+            cookie.path = "/"
+            cookie.maxAgeInSeconds = 60 * 60 * 6
+            transform(SessionTransportTransformerEncrypt(secretEncryptKey, secretSignKey))
+        }
+        cookie<WebAuthnChallenge>("webauthn-challenge", SessionStorageMemory()) {
+            transform(SessionTransportTransformerEncrypt(secretEncryptKey, secretSignKey))
+        }
+    }
+    install(Authentication) {
+        session<WebCTCCore.UserSession>("auth-session") {
+            validate { session ->
+                if (session.uuid.toString().isNotEmpty()) session else null
+            }
+            challenge {
+                call.respondRedirect("/login")
+            }
+        }
     }
 }

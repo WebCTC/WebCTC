@@ -7,7 +7,41 @@ plugins {
     `java-library`
     kotlin("jvm")
     kotlin("plugin.serialization")
+    id("com.google.devtools.ksp")
     id("com.gtnewhorizons.gtnhconvention")
+}
+
+ksp {
+    // The processor resolves its compiler dependencies separately from the Java 8 server runtime.
+    arg("apolloService", "webctc")
+    arg("apolloPackageName", "org.webctc.graphql.generated")
+}
+
+val apolloExecutionSources by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+
+dependencies {
+    apolloExecutionSources("com.apollographql.execution:apollo-execution-runtime-jvm:0.1.2:sources")
+}
+
+// Apollo publishes the resolver DSL as Java 17 bytecode. Compile the official sources needed
+// by the generated bindings with the mod's Java 8 target and its pinned Apollo execution engine.
+val prepareApolloExecutionSources by tasks.registering(Sync::class) {
+    from({ zipTree(apolloExecutionSources.singleFile) }) {
+        include(
+            "commonMain/com/apollographql/execution/CompositeResolver.kt",
+            "commonMain/com/apollographql/execution/annotation/GraphQL*.kt",
+        )
+        eachFile { path = path.removePrefix("commonMain/") }
+        includeEmptyDirs = false
+    }
+    into(layout.buildDirectory.dir("generated/sources/apolloExecution"))
+}
+
+kotlin.sourceSets.named("main") {
+    kotlin.srcDir(prepareApolloExecutionSources)
 }
 
 val minecraftVersion = "1.7.10-10.13.4.1614-1.7.10"
@@ -86,7 +120,7 @@ tasks.jar {
     fromOpenApiAssets()
 }
 
-tasks.named<ShadowJar>("shadowJar") {
+val shadedMod = tasks.named<ShadowJar>("shadowJar") {
     dependsOn(":front:build")
     dependsOn(generateOpenApi)
     dependsOn(project(":common").tasks.named("jvmMainClasses"))
@@ -94,6 +128,12 @@ tasks.named<ShadowJar>("shadowJar") {
     fromRootDocs()
     fromFrontendAssets()
     fromOpenApiAssets()
+    relocate("com.apollographql.execution", "org.webctc.shadow.com.apollographql.execution")
+
+    minimize {
+        // Apollo's JSON readers and writers are needed at runtime by the generated bindings.
+        exclude(dependency("com.apollographql.apollo:.*:.*"))
+    }
 
     dependencies {
         exclude(dependency("org.jetbrains.kotlin:.*:.*"))
