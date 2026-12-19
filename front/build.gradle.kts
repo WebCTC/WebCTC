@@ -19,11 +19,6 @@ buildscript {
     }
 }
 
-repositories {
-    mavenCentral()
-    maven("https://maven.pkg.jetbrains.space/public/p/kotlinx-html/maven")
-}
-
 val wrappersVersion = extra["kotlin.wrappers.version"] as String
 val ktorVersion = extra["ktor.version"] as String
 fun ktor(target: String) = "io.ktor:ktor-$target:$ktorVersion"
