@@ -29,10 +29,15 @@ import org.webctc.railgroup.RailGroupStateWS
 import org.webctc.railgroup.create
 import org.webctc.railgroup.delete
 import org.webctc.router.WebCTCRouter
+import org.webctc.stream.PositionTool
 import kotlin.uuid.Uuid
 import kotlin.uuid.toJavaUuid
 
-class RailGroupRouter : WebCTCRouter() {
+class RailGroupRouter internal constructor(
+    private val preparePositionTool: (Uuid, PositionTool, Boolean) -> Boolean,
+) : WebCTCRouter() {
+    constructor() : this(::preparePosSetter)
+
     companion object {
         val blockPosConnection = mutableMapOf<Uuid, Connection?>()
         val signalPosConnection = mutableMapOf<Uuid, Connection?>()
@@ -166,15 +171,34 @@ class RailGroupRouter : WebCTCRouter() {
                 @OpenApiRoute(docPath = "/ws/block", summary = "Start block position selection", authenticated = true)
                 webSocket("/block") {
                     val uuid = call.sessions.get<WebCTCCore.UserSession>()?.uuid ?: return@webSocket
-                    this.initPosSetter("BlockPosSetter", uuid, blockPosConnection, Items.stick)
+                    initPosSetter(uuid, PositionTool.BLOCK, blockPosConnection)
                 }
                 @OpenApiRoute(docPath = "/ws/signal", summary = "Start signal position selection", authenticated = true)
                 webSocket("/signal") {
                     val uuid = call.sessions.get<WebCTCCore.UserSession>()?.uuid ?: return@webSocket
-                    this.initPosSetter("SignalPosSetter", uuid, signalPosConnection, Items.blaze_rod)
+                    initPosSetter(uuid, PositionTool.SIGNAL, signalPosConnection)
                 }
 
             }
+        }
+    }
+
+    private suspend fun WebSocketServerSession.initPosSetter(
+        player: Uuid,
+        tool: PositionTool,
+        connections: MutableMap<Uuid, Connection?>,
+    ) {
+        val connection = Connection(this)
+        try {
+            if (preparePositionTool(player, tool, false)) {
+                connections[player] = connection
+                for (frame in incoming) {
+                }
+            }
+        } catch (e: Exception) {
+            FMLCommonHandler.instance().fmlLogger.error(e.stackTrace.toString())
+        } finally {
+            connections.remove(player, connection)
         }
     }
 }
@@ -206,48 +230,35 @@ private suspend fun ApplicationCall.getPosInt(): PosInt? {
     return PosInt(x, y, z)
 }
 
-suspend fun WebSocketServerSession.initPosSetter(
-    itemName: String,
-    playerUUID: Uuid,
-    connectionList: MutableMap<Uuid, Connection?>,
-    item: Item
-) {
-    val thisConnection = Connection(this)
-    try {
-        val itemStack = ItemStack(item).apply {
-            tagCompound = NBTTagCompound().apply {
-                setTag("ench", NBTTagList().apply {
-                    appendTag(NBTTagCompound().apply {
-                        setShort("id", 255)
-                        setShort("lvl", 0)
-                    })
-                })
-            }
-            setStackDisplayName(itemName)
-        }
-        MinecraftServer.getServer().entityWorld.playerEntities
-            .filterIsInstance<EntityPlayer>()
-            .find { it.uniqueID == playerUUID.toJavaUuid() }
-            ?.let { player ->
-                if (!player.inventory.mainInventory.all {
-                        ItemStack.areItemStacksEqual(it, itemStack)
-                                && ItemStack.areItemStackTagsEqual(it, itemStack)
-                    }) {
-                    player.inventory.addItemStackToInventory(itemStack)
-                }
-                player.entityWorld.playSoundAtEntity(player, "random.levelup", 1.0f, 1.0f)
-                player.addChatComponentMessage(
-                    ChatComponentText(
-                        "${WebCTCCore.IN_CHAT_LOGO} ${WHITE}Click block with $GOLD$itemName ${WHITE}to send pos to the web client."
-                    )
-                )
-                connectionList[playerUUID] = thisConnection
-
-                for (frame in incoming) {
-                }
-            }
-    } catch (e: Exception) {
-        FMLCommonHandler.instance().fmlLogger.error(e.stackTrace.toString())
+internal fun preparePosSetter(playerUUID: Uuid, tool: PositionTool, reuseExisting: Boolean): Boolean {
+    val player = MinecraftServer.getServer().entityWorld.playerEntities
+        .filterIsInstance<EntityPlayer>()
+        .find { it.uniqueID == playerUUID.toJavaUuid() } ?: return false
+    val item = when (tool) {
+        PositionTool.BLOCK -> Items.stick
+        PositionTool.SIGNAL -> Items.blaze_rod
     }
-    connectionList.remove(playerUUID, thisConnection)
+    val itemName = tool.itemName
+    val itemStack = ItemStack(item).apply {
+        tagCompound = NBTTagCompound().apply {
+            setTag("ench", NBTTagList().apply {
+                appendTag(NBTTagCompound().apply {
+                    setShort("id", 255)
+                    setShort("lvl", 0)
+                })
+            })
+        }
+        setStackDisplayName(itemName)
+    }
+    val matches = { stack: ItemStack? ->
+        ItemStack.areItemStacksEqual(stack, itemStack) && ItemStack.areItemStackTagsEqual(stack, itemStack)
+    }
+    val inventory = player.inventory.mainInventory
+    val hasTool = if (reuseExisting) inventory.any(matches) else inventory.all(matches)
+    if (!hasTool) player.inventory.addItemStackToInventory(itemStack)
+    player.entityWorld.playSoundAtEntity(player, "random.levelup", 1.0f, 1.0f)
+    player.addChatComponentMessage(ChatComponentText(
+        "${WebCTCCore.IN_CHAT_LOGO} ${WHITE}Click block with $GOLD$itemName ${WHITE}to send pos to the web client."
+    ))
+    return true
 }

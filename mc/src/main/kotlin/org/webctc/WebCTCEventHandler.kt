@@ -21,11 +21,16 @@ import org.webctc.common.types.PosInt
 import org.webctc.common.types.railgroup.RailGroup
 import org.webctc.railgroup.RailGroupData
 import org.webctc.railgroup.RailGroupStateWS
+import org.webctc.railgroup.getState
 import org.webctc.railgroup.tick
 import org.webctc.railgroup.update
 import org.webctc.router.api.Connection
 import org.webctc.router.api.RailGroupRouter
 import org.webctc.signal.SignalStateWS
+import org.webctc.stream.railGroupStateStream
+import org.webctc.stream.PositionTool
+import org.webctc.stream.positionSelections
+import org.webctc.stream.updateFormationStates
 import org.webctc.tecon.TeConRuntimeManager
 import java.util.*
 import kotlin.uuid.Uuid
@@ -44,9 +49,15 @@ class WebCTCEventHandler {
             val uuid = player.uniqueID.toKotlinUuid()
             val pos = PosInt(event.x, event.y, event.z)
             if (item == Items.stick && itemStack.displayName == "BlockPosSetter") {
-                RailGroupRouter.blockPosConnection[uuid]?.trySendBlockPos(player, pos)
+                val legacy = RailGroupRouter.blockPosConnection[uuid]
+                val sent = positionSelections.publish(uuid, PositionTool.BLOCK, pos)
+                legacy?.trySendBlockPos(player, pos)
+                if (sent && legacy == null) player.notifyPositionSent(pos)
             } else if (item == Items.blaze_rod && itemStack.displayName == "SignalPosSetter" && event.targetBlock() == RTMBlock.signal) {
-                RailGroupRouter.signalPosConnection[uuid]?.trySendBlockPos(player, pos)
+                val legacy = RailGroupRouter.signalPosConnection[uuid]
+                val sent = positionSelections.publish(uuid, PositionTool.SIGNAL, pos)
+                legacy?.trySendBlockPos(player, pos)
+                if (sent && legacy == null) player.notifyPositionSent(pos)
             }
         }
     }
@@ -77,20 +88,28 @@ class WebCTCEventHandler {
 
 
     private var tickCount = 0
+    private var formationTicks = 0
 
     @SubscribeEvent
     fun onServerTick(event: TickEvent.ServerTickEvent) {
         tickCount++
         if (event.phase.equals(TickEvent.Phase.END)) {
+            // RTM exposes formations on the game thread but has no change notification for map fields.
+            if (++formationTicks >= 60) {
+                formationTicks = 0
+                updateFormationStates()
+            }
             if (tickCount == 20) {
                 WebCTCCore.INSTANCE.railData.update()
                 WebCTCCore.INSTANCE.signalData.update()
+                positionSelections.expire()
                 RailGroupData.railGroupList.forEach { it.update() }
                 tickCount = 0
             }
             RailGroupData.railGroupList.forEach { it.tick() }
             RailGroupData.updateLocks()
             TeConRuntimeManager.tick()
+            railGroupStateStream.publish(RailGroupData.railGroupList.associate { it.uuid to it.getState() })
             SignalStateWS.sendAll()
             RailGroupStateWS.sendAll()
         }
@@ -104,9 +123,13 @@ fun PlayerInteractEvent.targetBlock(): Block {
 fun Connection.trySendBlockPos(player: EntityPlayer, pos: PosInt) {
     MainScope().launch(Dispatchers.IO) {
         session.sendSerialized(pos)
-        player.addChatComponentMessage(ChatComponentText("${WebCTCCore.IN_CHAT_LOGO} $WHITE$pos was sent to web client."))
-        player.playSoundAtEntity("random.bow", 0.5f, 0.4f / (Random().nextFloat() * 0.4f + 0.8f))
+        player.notifyPositionSent(pos)
     }
+}
+
+private fun EntityPlayer.notifyPositionSent(pos: PosInt) {
+    addChatComponentMessage(ChatComponentText("${WebCTCCore.IN_CHAT_LOGO} $WHITE$pos was sent to web client."))
+    playSoundAtEntity("random.bow", 0.5f, 0.4f / (Random().nextFloat() * 0.4f + 0.8f))
 }
 
 private fun EntityPlayer.playSoundAtEntity(name: String, volute: Float, pitch: Float) {

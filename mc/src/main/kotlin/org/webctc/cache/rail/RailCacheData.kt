@@ -12,6 +12,7 @@ import org.webctc.common.types.PosInt
 import org.webctc.common.types.rail.LargeRailData
 import org.webctc.router.api.RailRouter
 import org.webctc.router.api.toData
+import org.webctc.stream.railStateStream
 
 class RailCacheData(mapName: String) : PosCacheData<LargeRailData>(mapName, LargeRailData::class) {
     companion object {
@@ -43,6 +44,7 @@ class RailCacheData(mapName: String) : PosCacheData<LargeRailData>(mapName, Larg
                         .let { this.putAll(it) }
                 }
 
+            railStateStream.publish(coreList)
             val diff = coreList.filter { railMapCache[it.key] != it.value }
             if (diff.isNotEmpty()) {
                 RailRouter.connections.forEach {

@@ -7,6 +7,7 @@ import org.webctc.cache.PosCacheData
 import org.webctc.common.types.PosInt
 import org.webctc.common.types.signal.SignalData
 import org.webctc.router.api.toDataClass
+import org.webctc.stream.signalStateStream
 
 class SignalCacheData(mapName: String) : PosCacheData<SignalData>(mapName, SignalData::class) {
     companion object {
@@ -35,6 +36,7 @@ class SignalCacheData(mapName: String) : PosCacheData<SignalData>(mapName, Signa
                         .let { this.putAll(it) }
                 }
             signalMapCache = coreList
+            signalStateStream.publish(coreList)
             this.markDirty()
         } catch (e: Exception) {
             e.printStackTrace()

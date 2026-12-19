@@ -31,10 +31,12 @@ import org.webctc.common.types.kotlinxJson
 import org.webctc.plugin.PluginManager
 import org.webctc.plugin.webauthn.WebAuthnChallenge
 import org.webctc.railgroup.RailGroupData
+import org.webctc.railgroup.getState
 import org.webctc.router.AuthRouter
 import org.webctc.router.RouterManager
 import org.webctc.router.SpaRouter
 import org.webctc.router.api.*
+import org.webctc.stream.*
 import java.security.SecureRandom
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
@@ -125,19 +127,23 @@ class WebCTCCore {
         server = MinecraftServer.getServer()
         val world = server.entityWorld
 
+        RailCacheData.railMapCache = mutableMapOf()
         var railData = world.mapStorage.loadData(RailCacheData::class.java, "webctc_railcache_v2")
         if (railData == null) {
             railData = RailCacheData("webctc_railcache_v2")
             world.mapStorage.setData("webctc_railcache_v2", railData)
         }
         this.railData = railData as RailCacheData
+        railStateStream.reset(RailCacheData.railMapCache)
 
+        SignalCacheData.signalMapCache = mutableMapOf()
         var signalData = world.mapStorage.loadData(SignalCacheData::class.java, "webctc_signalcache_v2")
         if (signalData == null) {
             signalData = SignalCacheData("webctc_signalcache_v2")
             world.mapStorage.setData("webctc_signalcache_v2", signalData)
         }
         this.signalData = signalData as SignalCacheData
+        signalStateStream.reset(SignalCacheData.signalMapCache)
 
         var wayPointData = world.mapStorage.loadData(WayPointCacheData::class.java, "webctc_waypointcache")
         if (wayPointData == null) {
@@ -154,6 +160,8 @@ class WebCTCCore {
             this.credentialData = credentialData as CredentialData
         }
 
+        RailGroupData.railGroupList.clear()
+        RailGroupData.folderList.clear()
         val railGroupData = world.mapStorage.loadData(RailGroupData::class.java, "webctcex_railgroup")
         if (railGroupData == null) {
             this.railGroupData = RailGroupData("webctcex_railgroup")
@@ -161,6 +169,9 @@ class WebCTCCore {
         } else {
             this.railGroupData = railGroupData as RailGroupData
         }
+        railGroupStateStream.reset(RailGroupData.railGroupList.associate { it.uuid to it.getState() })
+        positionSelections.reset()
+        resetFormationStates()
 
         val teConData = world.mapStorage.loadData(TeConData::class.java, "webctc_tecon")
         if (teConData == null) {
