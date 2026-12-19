@@ -4,6 +4,7 @@ import components.Header
 import components.map.MapPanzoomSvg
 import components.map.WRail
 import components.map.WSignalGroup
+import components.map.toSignalState
 import components.map.WWayPoint
 import components.waypoint.AccordionWayPoint
 import mui.material.Box
@@ -87,7 +88,7 @@ val WayPointEditor = FC {
                     stroke = "lightgray"
                     strokeWidth = 0.5
                     signalList.groupBy { "${it.pos.x},${it.pos.z}-${it.rotation}" }
-                        .forEach { (_, signals) -> WSignalGroup { this.signals = signals } }
+                        .forEach { (_, signals) -> WSignalGroup { this.signals = signals.map(SignalData::toSignalState) } }
                 }
                 g { waypointList.forEach { WWayPoint { wayPoint = it } } }
             }

@@ -4,6 +4,7 @@ import components.Header
 import components.map.MapPanzoomSvg
 import components.map.WRailHover
 import components.map.WSignalGroup
+import components.map.toSignalState
 import components.railgroup.RailGroupNodeComponent
 import components.tecon.TeConEditorViewComponent
 import mui.icons.material.ContentCopy
@@ -95,7 +96,7 @@ val TeConEdit = FC {
                         stroke = "lightgray"
                         strokeWidth = 0.5
                         signalList.groupBy { "${it.pos.x},${it.pos.z}-${it.rotation}" }
-                            .forEach { (_, signals) -> WSignalGroup { this.signals = signals } }
+                            .forEach { (_, signals) -> WSignalGroup { this.signals = signals.map(SignalData::toSignalState) } }
                     }
                 }
 

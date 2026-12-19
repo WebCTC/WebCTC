@@ -5,6 +5,7 @@ import components.Header
 import components.map.MapPanzoomSvg
 import components.map.WRailHover
 import components.map.WSignalGroup
+import components.map.toSignalState
 import components.map.WWayPoint
 import components.railgroup.*
 import emotion.react.Global
@@ -216,7 +217,7 @@ val RailGroupManager = FC {
                     stroke = "lightgray"
                     strokeWidth = 0.5
                     signalList.groupBy { "${it.pos.x},${it.pos.z}-${it.rotation}" }
-                        .forEach { (_, signals) -> WSignalGroup { this.signals = signals } }
+                        .forEach { (_, signals) -> WSignalGroup { this.signals = signals.map(SignalData::toSignalState) } }
                 }
                 g {
                     waypointList.forEach {

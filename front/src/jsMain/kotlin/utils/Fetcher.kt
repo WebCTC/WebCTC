@@ -157,36 +157,6 @@ inline fun <reified R : Any> useListData(url: String?): StateInstance<List<R>> {
     return stateInstance
 }
 
-inline fun <reified R : Any> useIntervalListData(url: String?, interval: Duration): StateInstance<List<R>> {
-    val stateInstance = useState<List<R>>(listOf())
-    val (data, setData) = stateInstance
-
-    useEffect(url) {
-        var ignore = false
-        if (url.isNullOrEmpty()) {
-            setData { listOf() }
-            return@useEffect
-        }
-        MainScope().launch {
-            val res: List<R> = client.get(url).body()
-            if (ignore) return@launch
-            setData { res }
-        }
-        val intervalId = setInterval(interval) {
-            MainScope().launch {
-                val res: List<R> = client.get(url).body()
-                if (ignore) return@launch
-                setData { res }
-            }
-        }
-        awaitCancellation {
-            ignore = true
-            clearInterval(intervalId)
-        }
-    }
-    return stateInstance
-}
-
 fun useAction(block: suspend () -> Unit): () -> Unit =
     { MainScope().launch { block() } }
 
