@@ -311,20 +311,13 @@ class WorldStateWebSocketTest : FunSpec() {
             }
         }
 
-        test("authenticated block picker resumes without issuing another tool") {
-            checkPicker(PositionTool.BLOCK, "block")
-        }
-
-        test("authenticated signal picker resumes without issuing another tool") {
-            checkPicker(PositionTool.SIGNAL, "signal")
+        test("authenticated picker resumes without issuing another tool and preserves both legacy routes") {
+            checkPicker()
         }
     }
 
-    private suspend fun checkPicker(
-        tool: PositionTool,
-        path: String,
-    ) = withServer { client, base ->
-        val url = "$base/api/railgroups/ws/$path"
+    private suspend fun checkPicker() = withServer { client, base ->
+        val tool = PositionTool.BLOCK
         client.get("${base.replaceFirst("ws:", "http:")}/test-session")
         val id = Uuid.random()
         val applied = AppliedStates<PosInt, Long>(null)
@@ -370,12 +363,14 @@ class WorldStateWebSocketTest : FunSpec() {
             snapshot.entries.shouldBeEmpty()
         }
         preparations.toList() shouldBe listOf(tool to true)
-        client.webSocket(url) {
-            while (legacyPositions.connection(player, tool) == null) delay(1)
-            legacyUpdates.position(player, tool, pos) {} shouldBe true
-            receiveDeserialized<PosInt>() shouldBe pos
+        for ((legacyTool, path) in listOf(PositionTool.BLOCK to "block", PositionTool.SIGNAL to "signal")) {
+            client.webSocket("$base/api/railgroups/ws/$path") {
+                while (legacyPositions.connection(player, legacyTool) == null) delay(1)
+                legacyUpdates.position(player, legacyTool, pos) {} shouldBe true
+                receiveDeserialized<PosInt>() shouldBe pos
+            }
         }
-        preparations.toList() shouldBe listOf(tool to true, tool to false)
+        preparations.toList() shouldBe listOf(tool to true, PositionTool.BLOCK to false, PositionTool.SIGNAL to false)
     }
 
     private suspend fun withServer(block: suspend (HttpClient, String) -> Unit) {

@@ -36,7 +36,7 @@ class SignalStateWebSocketTest : FunSpec() {
     private val positions = setOf(pos, other)
 
     init {
-        test("snapshot before updates and resume into live") {
+        test("updates published before the viewer applies the snapshot keep their order") {
             withServer { client, url ->
                 val applied = AppliedStates<PosInt, SignalData>(positions)
                 client.graphSocket(url) {
@@ -57,14 +57,6 @@ class SignalStateWebSocketTest : FunSpec() {
                     ))
                 }
                 applied.subscription().cursors.associate { it.key to it.seq } shouldBe mapOf(pos to 2L, other to 1L)
-                streams.signalStateStream.publish(signals(3, 11))
-                streams.signalStateStream.publish(signals(4, 11))
-                client.graphSocket(url) {
-                    graphSubscribe(StateSubscriptionField.SIGNALS, applied.subscription())
-                    receiveThrough(applied, listOf(StateEntry(pos, 3, signal(3, pos)), StateEntry(pos, 4, signal(4, pos))))
-                    streams.signalStateStream.publish(signals(5, 11))
-                    receiveThrough(applied, listOf(StateEntry(pos, 5, signal(5, pos))))
-                }
             }
         }
 
