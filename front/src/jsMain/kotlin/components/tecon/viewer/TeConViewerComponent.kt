@@ -9,16 +9,13 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
-import org.webctc.common.types.railgroup.RailGroupState
-import org.webctc.common.types.signal.SignalState
 import org.webctc.common.types.tecon.*
 import org.webctc.common.types.tecon.shape.*
 import react.FC
 import react.Props
 import react.useEffect
 import react.useState
-import utils.useIntervalData
-import utils.useListDataWS
+import utils.*
 import kotlin.time.Duration.Companion.seconds
 
 external interface TeConViewerProps : Props {
@@ -29,16 +26,16 @@ external interface TeConViewerProps : Props {
 val TeConViewer = FC<TeConViewerProps> { props ->
     val parts = props.parts
 
-    val rgStateList by useListDataWS<RailGroupState>(
-        "/api/railgroups/state/ws",
+    val rgStateList = useStateSubscription(
+        railGroupStatesSource,
         (parts.filterIsInstance<RailShape>().flatMap { it.railGroupList } +
                 parts.filterIsInstance<TrainNumber>().flatMap { it.railGroupList }).toSet()
-    ) { a, b -> a.uuid == b.uuid }
+    )
 
-    val signalStateList by useListDataWS<SignalState>(
-        "/api/signals/state/ws",
+    val signals = useKeyedStateSubscription(
+        teConSignalsSource,
         parts.filterIsInstance<Signal>().map { it.signalPos }.toSet()
-    ) { a, b -> a.pos == b.pos }
+    )
 
     val polledRuntime by useIntervalData<TeConRuntimeState>("/api/tecons/${props.teConUuid}/runtime", 1.seconds)
     var localRuntime by useState<TeConRuntimeState>()
@@ -155,7 +152,7 @@ val TeConViewer = FC<TeConViewerProps> { props ->
 
                 is Signal -> SignalElement {
                     iShape = shape
-                    signalState = signalStateList.find { ss -> shape.signalPos == ss.pos }
+                    signalLevel = signals[shape.signalPos]
                 }
 
                 is RectBox -> RectBoxElement {
