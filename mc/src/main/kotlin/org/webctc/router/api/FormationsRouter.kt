@@ -16,6 +16,8 @@ import org.webctc.common.types.trains.FormationEntityData
 import org.webctc.common.types.trains.TrainData
 import org.webctc.openapi.OpenApiRoute
 import org.webctc.router.WebCTCRouter
+import java.lang.invoke.MethodHandle
+import java.lang.invoke.MethodHandles
 
 class FormationsRouter : WebCTCRouter() {
 
@@ -50,16 +52,35 @@ class FormationsRouter : WebCTCRouter() {
         }
     }
 
-    private fun getServerFormationManager(): FormationManager {
-        return CommonProxy::class.java.getDeclaredField("fm")
-            .apply { isAccessible = true }
-            .get(RTMCore.proxy) as FormationManager
-    }
-
     private fun getFormation(formationId: Long): Formation? {
         return getServerFormationManager().getFormation(formationId)
     }
 }
+
+private val fmGetter: MethodHandle = CommonProxy::class.java
+    .getDeclaredField("fm")
+    .apply { isAccessible = true }
+    .let { MethodHandles.lookup().unreflectGetter(it) }
+
+internal fun getServerFormationManager(): FormationManager {
+    return fmGetter.invokeExact(RTMCore.proxy) as FormationManager
+}
+
+
+private val directionGetter: MethodHandle = Formation::class.java
+    .getDeclaredField("direction")
+    .apply { isAccessible = true }
+    .let { MethodHandles.lookup().unreflectGetter(it) }
+
+private val getControlCarMethod: MethodHandle = Formation::class.java
+    .getDeclaredMethod("getControlCar")
+    .apply { isAccessible = true }
+    .let { MethodHandles.lookup().unreflect(it) }
+
+private val currentRailObjGetter: MethodHandle = EntityBogie::class.java
+    .getDeclaredField("currentRailObj")
+    .apply { isAccessible = true }
+    .let { MethodHandles.lookup().unreflectGetter(it) }
 
 fun Formation.toData(): FormationData {
     val controlCar = this.getControlCar()
@@ -76,26 +97,19 @@ fun Formation.toData(): FormationData {
         } ?: listOf(),
         controlCar?.toData(),
         driver?.commandSenderName ?: "",
-        Formation::class.java.getDeclaredField("direction")
-            .apply { isAccessible = true }.getByte(this),
+        directionGetter.invokeExact(this) as Byte,
         controlCar?.speed ?: 0f,
         this.getCurrentRailObj()?.toData()?.pos
     )
 }
 
-fun Formation.getControlCar(): EntityTrainBase? {
-    return Formation::class.java.getDeclaredMethod("getControlCar")
-        .apply { isAccessible = true }.invoke(this) as? EntityTrainBase
-}
+fun Formation.getControlCar() = getControlCarMethod.invokeExact(this) as EntityTrainBase?
 
-fun Formation.getCurrentRailObj(): TileEntityLargeRailCore? {
-    val controlCar = this.getControlCar()
-    val frontBogie =
-        if (controlCar?.getBogie(0)?.isFront == true) controlCar.getBogie(0)
-        else controlCar?.getBogie(1)
+fun Formation.getCurrentRailObj(controlCar: EntityTrainBase? = this.getControlCar()): TileEntityLargeRailCore? {
+    val bogie0 = controlCar?.getBogie(0)
+    val frontBogie = if (bogie0?.isFront == true) bogie0 else controlCar?.getBogie(1)
 
-    return frontBogie?.run {
-        EntityBogie::class.java.getDeclaredField("currentRailObj")
-            .apply { isAccessible = true }.get(this)
-    } as? TileEntityLargeRailCore
+    return frontBogie?.let { bogie ->
+        currentRailObjGetter.invokeExact(bogie) as TileEntityLargeRailCore?
+    }
 }
