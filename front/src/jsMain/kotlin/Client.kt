@@ -1,8 +1,6 @@
 import io.ktor.client.*
 import io.ktor.client.engine.js.*
 import io.ktor.client.plugins.contentnegotiation.*
-import io.ktor.client.plugins.websocket.*
-import io.ktor.serialization.kotlinx.*
 import io.ktor.serialization.kotlinx.json.*
 import org.webctc.common.types.kotlinxJson
 import pages.*
@@ -16,9 +14,6 @@ import web.dom.document
 val client = HttpClient(Js) {
     install(ContentNegotiation) {
         json(kotlinxJson)
-    }
-    install(WebSockets) {
-        contentConverter = KotlinxWebsocketSerializationConverter(kotlinxJson)
     }
 }
 

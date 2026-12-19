@@ -5,7 +5,7 @@ subscription WatchRailStates($request: PositionSubscription!) {
     entries {
       key { ...BlockPosition }
       seq
-      value { pos { ...BlockPosition } isTrainOnRail railMaps turning }
+      value { ...RailFields }
     }
   }
 }
@@ -30,6 +30,18 @@ subscription WatchTeConSignals($request: PositionSubscription!) {
       key { ...BlockPosition }
       seq
       value { signalLevel }
+    }
+  }
+}
+
+subscription WatchTeConRuntime($target: ID!, $epoch: String, $seq: Long) {
+  teConRuntime(target: $target, epoch: $epoch, seq: $seq) {
+    target
+    epoch
+    snapshot
+    entries {
+      seq
+      leverStates { leverId activeSide routeId actionName cancelable }
     }
   }
 }

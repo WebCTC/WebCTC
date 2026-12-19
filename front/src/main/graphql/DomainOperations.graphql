@@ -1,0 +1,106 @@
+query EditRails { editRails { ...RailFields } }
+query EditSignals { editSignals { ...SignalFields } }
+query RailGroupDefinitions { railGroupDefinitions { ...RailGroupFields } }
+query RailGroupDefinition($id: ID!) { railGroupDefinition(id: $id) { ...RailGroupFields } }
+query RailGroupFolders { railGroupFolders { ...FolderFields } }
+query RailGroupTree {
+  railGroupFolders { ...FolderFields }
+  railGroupDefinitions { ...RailGroupFields }
+}
+query Waypoints { waypoints { ...WaypointFields } }
+query TeCons { teCons { uuid name } }
+query TeCon($id: ID!) { teCon(id: $id) { ...TeConFields } }
+
+mutation CreateRailGroup { createRailGroup { ...RailGroupFields } }
+mutation SaveRailGroup($id: ID!, $input: RailGroupInput!) { saveRailGroup(id: $id, input: $input) { ...RailGroupFields } }
+mutation DeleteRailGroup($id: ID!) { deleteRailGroup(id: $id) }
+mutation CreateFolder { createFolder { ...FolderFields } }
+mutation SaveFolder($id: ID!, $input: RailGroupFolderInput!) { saveFolder(id: $id, input: $input) { ...FolderFields } }
+mutation DeleteFolder($id: ID!) { deleteFolder(id: $id) }
+mutation SaveWaypoint($id: ID!, $input: WaypointInput!) { saveWaypoint(id: $id, input: $input) { ...WaypointFields } }
+mutation DeleteWaypoint($id: ID!) { deleteWaypoint(id: $id) }
+mutation CreateTeCon { createTeCon { uuid name } }
+mutation SaveTeCon($id: ID!, $input: TeConInput!) { saveTeCon(id: $id, input: $input) }
+mutation DeleteTeCon($id: ID!) { deleteTeCon(id: $id) }
+mutation OperateTeCon($id: ID!, $request: TeConOperateInput!) {
+  operateTeCon(id: $id, request: $request) { ok message }
+}
+
+fragment RailFields on RailState {
+  pos { ...BlockPosition }
+  isTrainOnRail
+  turning
+  railMaps {
+    startRP { ...RailPositionFields }
+    endRP { ...RailPositionFields }
+    length
+    neighborPos { startRP { ...BlockPosition } endRP { ...BlockPosition } }
+    isNotActive
+  }
+}
+
+fragment RailPositionFields on RailPosition {
+  blockX blockY blockZ switchType direction height posX posY posZ
+}
+
+fragment SignalFields on SignalState {
+  pos { ...BlockPosition }
+  rotation signalLevel blockDirection modelName
+}
+
+fragment RailGroupFields on RailGroupDefinition {
+  uuid name signalLevel folderUuid nextRailGroupList
+  railPosList { ...BlockPosition }
+  rsPosList { x y z key }
+  displayPosList { ...BlockPosition }
+  switchSettings {
+    name
+    switchRsPos { ...BlockPosition }
+    settingMap { key value }
+  }
+}
+
+fragment FolderFields on RailGroupFolderDefinition { uuid name parentUuid }
+
+fragment WaypointFields on Waypoint {
+  identifyName displayName
+  pos { ...WaypointPointFields }
+  range {
+    kind radius
+    center { ...WaypointPointFields }
+    start { ...WaypointPointFields }
+    end { ...WaypointPointFields }
+  }
+}
+
+fragment WaypointPointFields on WaypointPoint { x y z }
+
+fragment TeConFields on TeConDefinition {
+  uuid name
+  parts {
+    kind zIndex railGroupIds text size color anchor rotation id name
+    pos { ...TeConPointFields }
+    start { ...TeConPointFields }
+    end { ...TeConPointFields }
+    points { ...TeConPointFields }
+    signalPos { ...BlockPosition }
+    left { ...TeConSideFields }
+    right { ...TeConSideFields }
+  }
+}
+
+fragment TeConPointFields on TeConPoint { x y }
+
+fragment TeConSideFields on TeConSide {
+  kind
+  actions {
+    routeId name requireNoTrainToCancel
+    operations {
+      kind key script
+      chain { railGroupIds key }
+      reservedRedStonePosSet { ...BlockPosition }
+      lockedRedStonePosSet { ...BlockPosition }
+      redStonePosSet { ...BlockPosition }
+    }
+  }
+}

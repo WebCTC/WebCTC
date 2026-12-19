@@ -28,6 +28,8 @@ dependencies {
 
     shadowImplementation ktor("serialization-kotlinx-json")
     shadowImplementation 'com.apollographql.apollo:apollo-execution:5.2.0'
+    shadowImplementation 'io.insert-koin:koin-core:4.2.2'
+    shadowImplementation 'io.insert-koin:koin-annotations:4.2.2'
     ksp 'com.apollographql.execution:apollo-execution-processor:0.1.2'
 
     shadowImplementation 'com.webauthn4j:webauthn4j-core:0.21.9.RELEASE'

@@ -10,13 +10,10 @@ import js.coroutines.awaitCancellation
 import kotlinx.browser.window
 import kotlinx.coroutines.*
 import org.webctc.common.types.*
-import org.webctc.common.types.rail.LargeRailData
 import org.webctc.common.types.railgroup.RailGroupState
 import org.webctc.common.types.trains.ControlCarState
 import org.webctc.common.types.trains.FormationState
 import org.webctc.front.graphql.*
-import org.webctc.front.graphql.fragment.BlockPosition
-import org.webctc.front.graphql.scalar.RailMapAdapter
 import org.webctc.front.graphql.type.*
 import react.useEffect
 import react.useState
@@ -31,14 +28,13 @@ internal fun graphClient(endpoint: String): ApolloClient {
         .idleTimeout(1.seconds)
         .build()
     return ApolloClient.Builder()
-        .networkTransport(transport)
+        .serverUrl(endpoint)
         .subscriptionNetworkTransport(transport)
-        .addCustomScalarAdapter(JSON.type, RailMapAdapter)
         .retryOnError(false)
         .build()
 }
 
-private val apollo by lazy { graphClient("${window.location.origin}/graphql") }
+internal val apollo by lazy { graphClient("${window.location.origin}/graphql") }
 
 internal class ApolloStateSource<K, V : Any, D : Subscription.Data>(
     val createOperation: (StateSubscription<K>) -> Subscription<D>,
@@ -99,9 +95,6 @@ internal fun <K, V : Any, D : Subscription.Data> useKeyedStateSubscription(
     return states
 }
 
-private fun BlockPosition.toPos() = PosInt(x, y, z)
-private fun PosInt.toInput() = PositionInput(x, y, z)
-
 private fun StateSubscription<PosInt>.positionInput() = PositionSubscription(
     keys = Optional.presentIfNotNull(keys?.map { it.toInput() }),
     epoch = Optional.presentIfNotNull(epoch),
@@ -113,13 +106,7 @@ internal val railStatesSource = ApolloStateSource(
     { data ->
         val batch = data.rails
         StateBatch(batch.epoch, batch.snapshot, batch.entries.map { entry ->
-            StateEntry(entry.key.blockPosition.toPos(), entry.seq, entry.value?.let { rail ->
-                LargeRailData(
-                    rail.pos.blockPosition.toPos(), rail.isTrainOnRail,
-                    rail.railMaps,
-                    rail.turning,
-                )
-            })
+            StateEntry(entry.key.blockPosition.toPos(), entry.seq, entry.value?.railFields?.toDomain())
         })
     },
 )

@@ -1,11 +1,12 @@
 package components.tecon
 
-import client
+import utils.toGraphInput
+import org.webctc.front.graphql.DeleteTeConMutation
+import org.webctc.front.graphql.SaveTeConMutation
+import utils.executeMutation
 import components.common.DeleteButtonWithDialog
 import components.common.OutlinedInputWithLabel
 import components.tecon.editor.*
-import io.ktor.client.request.*
-import io.ktor.http.*
 import js.uri.encodeURIComponent
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -139,17 +140,17 @@ val TeConEditorViewComponent = FC<TeConEditorViewComponentProps> { props ->
 
                                 val newTeCon = tecon.copy(name = name, parts = parts)
                                 MainScope().launch {
-                                    client.put("/api/tecons/${tecon.uuid}") {
-                                        contentType(ContentType.Application.Json)
-                                        setBody(newTeCon)
+                                    try {
+                                        executeMutation(SaveTeConMutation(tecon.uuid.toString(), newTeCon.toGraphInput()))
+                                        tecon.updateBy(newTeCon)
+                                    } finally {
+                                        sending = false
                                     }
-                                    tecon.updateBy(newTeCon)
-                                    sending = false
                                 }
                             }
                             onDelete = {
                                 MainScope().launch {
-                                    client.delete("/api/tecons/${tecon.uuid}")
+                                    executeMutation(DeleteTeConMutation(tecon.uuid.toString()))
                                     navigate { to = RoutePath("/p/tecons") }
                                 }
                             }

@@ -59,13 +59,18 @@ internal suspend inline fun <reified T> DefaultClientWebSocketSession.graphNext(
 @Serializable
 internal data class GraphOperation(val query: String, val variables: JsonObject? = null, val operationName: String? = null)
 
+private const val railPointSelection = "blockX blockY blockZ switchType direction height posX posY posZ"
+private const val railValueSelection =
+    "value { pos { x y z } isTrainOnRail turning railMaps { startRP { $railPointSelection } " +
+        "endRP { $railPointSelection } length isNotActive neighborPos { startRP { x y z } endRP { x y z } } } }"
+
 internal enum class StateSubscriptionField(
     val field: String,
     private val inputType: String,
     private val keySelection: String,
     private val valueSelection: String = "value",
 ) {
-    RAILS("rails", "PositionSubscription", "key { x y z }", "value { pos { x y z } isTrainOnRail railMaps turning }"),
+    RAILS("rails", "PositionSubscription", "key { x y z }", railValueSelection),
     SIGNALS("signals", "PositionSubscription", "key { x y z }", "value { pos { x y z } rotation signalLevel blockDirection modelName }"),
     FORMATIONS("formations", "FormationSubscription", "key", "value { id carCount driver speed controlCar { pos { x y z } name driver doorOpen } }"),
     RAIL_GROUPS("railGroups", "RailGroupSubscription", "key", "value { uuid locked reserved trainOnRail trainName }"),

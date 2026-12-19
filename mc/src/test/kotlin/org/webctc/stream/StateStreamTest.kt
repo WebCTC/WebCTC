@@ -1,5 +1,10 @@
 package org.webctc.stream
 
+import org.webctc.domain.StateStream
+import org.webctc.domain.PositionSelections
+import org.webctc.domain.PositionTool
+import org.webctc.domain.stateBatches
+
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue

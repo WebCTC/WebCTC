@@ -1,5 +1,8 @@
 package pages
 
+import utils.useEditRails
+import utils.useEditSignals
+import utils.useWaypoints
 import components.Header
 import components.map.MapPanzoomSvg
 import components.map.WRail
@@ -18,13 +21,12 @@ import react.FC
 import react.dom.svg.ReactSVG.g
 import utils.removeAtNew
 import utils.setNew
-import utils.useListData
 import web.cssom.*
 
 val WayPointEditor = FC {
-    val railList by useListData<LargeRailData>("/api/rails")
-    val signalList by useListData<SignalData>("/api/signals")
-    var waypointList by useListData<WayPoint>("/api/waypoints")
+    val railList by useEditRails()
+    val signalList by useEditSignals()
+    var waypointList by useWaypoints()
 
     CssBaseline {}
 

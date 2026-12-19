@@ -16,17 +16,21 @@ import io.ktor.websocket.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
-import org.webctc.WebCTCCore
-import org.webctc.cache.signal.SignalCacheData
+import org.webctc.adapter.http.auth.UserSession
+import org.webctc.adapter.minecraft.storage.SignalCacheData
 import org.webctc.common.types.*
 import org.webctc.common.types.signal.SignalData
 import org.webctc.common.types.signal.SignalState
-import org.webctc.router.GraphQLRouter
-import org.webctc.router.api.SignalRouter
+import org.webctc.bootstrap.serverRoutes
+import org.webctc.application.service.WorldStateStreams
+import org.webctc.adapter.legacy.LegacyWorldUpdates
 import org.webctc.stream.*
 import io.ktor.server.websocket.WebSockets as ServerWebSockets
 
 class SignalStateWebSocketTest : FunSpec() {
+    private val streams = WorldStateStreams()
+    private val signalCache = SignalCacheData("test-signals")
+    private lateinit var updates: LegacyWorldUpdates
     private val pos = PosInt(12, 64, -3)
     private val other = PosInt(13, 64, -3)
     private val positions = setOf(pos, other)
@@ -39,8 +43,8 @@ class SignalStateWebSocketTest : FunSpec() {
                     graphSubscribe(StateSubscriptionField.SIGNALS, applied.subscription())
                     val initial = incoming.receive() as Frame.Text
                     // The server has fixed the snapshot. Publish changes before the viewer decodes or applies it.
-                    signalStateStream.publish(signals(1, 10))
-                    signalStateStream.publish(signals(2, 11))
+                    streams.signalStateStream.publish(signals(1, 10))
+                    streams.signalStateStream.publish(signals(2, 11))
                     val snapshot = decodeGraphFrame<StateBatch<PosInt, SignalData>>(initial.readText(), StateSubscriptionField.SIGNALS)
                     snapshot.snapshot shouldBe true
                     snapshot.entries.map { it.seq } shouldBe listOf(0L, 0L)
@@ -53,12 +57,12 @@ class SignalStateWebSocketTest : FunSpec() {
                     ))
                 }
                 applied.subscription().cursors.associate { it.key to it.seq } shouldBe mapOf(pos to 2L, other to 1L)
-                signalStateStream.publish(signals(3, 11))
-                signalStateStream.publish(signals(4, 11))
+                streams.signalStateStream.publish(signals(3, 11))
+                streams.signalStateStream.publish(signals(4, 11))
                 client.graphSocket(url) {
                     graphSubscribe(StateSubscriptionField.SIGNALS, applied.subscription())
                     receiveThrough(applied, listOf(StateEntry(pos, 3, signal(3, pos)), StateEntry(pos, 4, signal(4, pos))))
-                    signalStateStream.publish(signals(5, 11))
+                    streams.signalStateStream.publish(signals(5, 11))
                     receiveThrough(applied, listOf(StateEntry(pos, 5, signal(5, pos))))
                 }
             }
@@ -71,18 +75,18 @@ class SignalStateWebSocketTest : FunSpec() {
                     graphSubscribe(StateSubscriptionField.SIGNALS, applied.subscription())
                     applied.apply(graphNext<StateBatch<PosInt, SignalData>>(StateSubscriptionField.SIGNALS))
                 }
-                for (level in 1..4097) signalStateStream.publish(signals(level, 10))
+                for (level in 1..4097) streams.signalStateStream.publish(signals(level, 10))
                 client.graphSocket(url) {
                     graphSubscribe(StateSubscriptionField.SIGNALS, applied.subscription())
                     val snapshot = graphNext<StateBatch<PosInt, SignalData>>(StateSubscriptionField.SIGNALS)
                     snapshot.snapshot shouldBe true
                     snapshot.entries.first { it.key == pos } shouldBe StateEntry(pos, 4097, signal(4097, pos))
                     applied.apply(snapshot)
-                    signalStateStream.publish(signals(0, 10))
+                    streams.signalStateStream.publish(signals(0, 10))
                     receiveThrough(applied, listOf(StateEntry(pos, 4098, signal(0, pos))))
                 }
                 val oldEpoch = applied.subscription().epoch
-                signalStateStream.reset(signals(7, 20))
+                streams.signalStateStream.reset(signals(7, 20))
                 client.graphSocket(url) {
                     graphSubscribe(StateSubscriptionField.SIGNALS, applied.subscription())
                     val snapshot = graphNext<StateBatch<PosInt, SignalData>>(StateSubscriptionField.SIGNALS)
@@ -100,7 +104,7 @@ class SignalStateWebSocketTest : FunSpec() {
                     sendSerialized(setOf(pos))
                     val ticks = launch {
                         while (true) {
-                            SignalStateWS.sendAll()
+                            updates.signals()
                             delay(10)
                         }
                     }
@@ -108,9 +112,9 @@ class SignalStateWebSocketTest : FunSpec() {
                         val frame = incoming.receive() as Frame.Text
                         val payload = kotlinxJson.parseToJsonElement(frame.readText())
                         payload shouldBe kotlinxJson.parseToJsonElement("""{"pos":{"x":12,"y":64,"z":-3},"level":0}""")
-                        SignalCacheData.signalMapCache = mutableMapOf(pos to signal(6))
+                        signalCache.replace(mapOf(pos to signal(6)))
                         receiveDeserialized<SignalState>() shouldBe SignalState(pos, 6)
-                        SignalCacheData.signalMapCache = mutableMapOf()
+                        signalCache.replace(emptyMap())
                         receiveDeserialized<SignalState>() shouldBe SignalState(pos, 0)
                     } finally {
                         ticks.cancel()
@@ -142,16 +146,19 @@ class SignalStateWebSocketTest : FunSpec() {
     private fun signals(level: Int, otherLevel: Int) = mapOf(pos to signal(level), other to signal(otherLevel, other))
 
     private suspend fun withServer(block: suspend (HttpClient, String) -> Unit) {
-        signalStateStream.reset(signals(0, 10))
-        SignalCacheData.signalMapCache = mutableMapOf(pos to signal(0))
+        streams.signalStateStream.reset(signals(0, 10))
+        signalCache.replace(mapOf(pos to signal(0)))
+        val components = testServerApplication(streams, signals = signalCache)
+        updates = components.koin.get()
+        val routes = serverRoutes(components)
         val server = embeddedServer(Netty, host = "127.0.0.1", port = 0) {
             install(ServerWebSockets) {
                 contentConverter = KotlinxWebsocketSerializationConverter(kotlinxJson)
             }
-            install(Sessions) { cookie<WebCTCCore.UserSession>("test") }
+            install(Sessions) { cookie<UserSession>("test") }
             routing {
-                route("/graphql", GraphQLRouter().install(this))
-                route("/api/signals", SignalRouter().install(this))
+                route("/graphql", routes.getValue("/graphql").install(this))
+                route("/api/signals", routes.getValue("/api/signals").install(this))
             }
         }.start()
         val client = HttpClient(CIO) {
@@ -163,7 +170,8 @@ class SignalStateWebSocketTest : FunSpec() {
         } finally {
             client.close()
             server.stop(0, 1000)
-            SignalCacheData.signalMapCache.clear()
+            components.close()
+            signalCache.replace(emptyMap())
         }
     }
 }

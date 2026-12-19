@@ -1,5 +1,9 @@
 package pages.tecon
 
+import utils.useEditRails
+import utils.useEditSignals
+import utils.useRailGroupDefinitions
+import utils.useTeCon
 import components.Header
 import components.map.MapPanzoomSvg
 import components.map.WRailHover
@@ -23,8 +27,6 @@ import tanstack.react.router.useNavigate
 import tanstack.react.router.useParams
 import tanstack.router.core.ParamName
 import tanstack.router.core.RoutePath
-import utils.useData
-import utils.useListData
 import web.cssom.*
 import web.navigator.navigator
 import kotlin.uuid.Uuid
@@ -34,13 +36,13 @@ val TeConEdit = FC {
     val uuid = params[ParamName("uuid")] as String
     val navigate = useNavigate()
 
-    val tecon by useData<TeCon>("/api/tecons/$uuid") {
+    val tecon by useTeCon(uuid.toString()) {
         navigate { to = RoutePath("/p/tecons") }
     }
 
-    val railList by useListData<LargeRailData>("/api/rails")
-    val signalList by useListData<SignalData>("/api/signals")
-    val railGroups by useListData<RailGroup>("/api/railgroups")
+    val railList by useEditRails()
+    val signalList by useEditSignals()
+    val railGroups by useRailGroupDefinitions()
     var selectedRail by useState<PosInt>()
     var activeRailGroupUUID by useState<Uuid>()
     val activeRailGroup = useMemo(railGroups, activeRailGroupUUID) {

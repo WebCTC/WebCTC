@@ -24,7 +24,7 @@ val MapView = FC {
     val railList = useStateSubscription(railStatesSource)
     val signalList = useStateSubscription(signalStatesSource)
     val formationList = useStateSubscription(formationStatesSource)
-    val waypointList by useListData<WayPoint>("api/waypoints")
+    val waypointList by useWaypoints()
 
     var panzoomInstance by useState<dynamic>(null)
 

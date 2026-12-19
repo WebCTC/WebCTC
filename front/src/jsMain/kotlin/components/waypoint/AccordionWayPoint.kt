@@ -1,9 +1,10 @@
 package components.waypoint
 
-import client
-import io.ktor.client.call.*
-import io.ktor.client.request.*
-import io.ktor.http.*
+import utils.toGraphInput
+import utils.toDomain
+import org.webctc.front.graphql.DeleteWaypointMutation
+import org.webctc.front.graphql.SaveWaypointMutation
+import utils.executeMutation
 import js.objects.unsafeJso
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -48,19 +49,19 @@ val AccordionWayPoint = FC<AccordionWayPointProps> {
 
         val id = waypoint.identifyName
         MainScope().launch {
-            val response: WayPoint = client.put("/api/waypoints/$id") {
-                contentType(ContentType.Application.Json)
-                setBody(changedWayPoint)
-            }.body()
-            waypoint.updateBy(response)
-            updateWayPoint(waypoint)
-            sending = false
+            try {
+                val response: WayPoint = executeMutation(SaveWaypointMutation(id, changedWayPoint.toGraphInput())).saveWaypoint.waypointFields.toDomain()
+                waypoint.updateBy(response)
+                updateWayPoint(waypoint)
+            } finally {
+                sending = false
+            }
         }
     }
 
     val deleteWayPoint = { id: String ->
         MainScope().launch {
-            client.delete("/api/waypoints/$id")
+            executeMutation(DeleteWaypointMutation(id))
             it.deleteWayPoint(id)
         }
     }

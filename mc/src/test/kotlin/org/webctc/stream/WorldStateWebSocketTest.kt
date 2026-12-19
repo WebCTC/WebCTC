@@ -31,9 +31,14 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import org.webctc.WebCTCCore
-import org.webctc.installWebCTCServerPlugins
-import org.webctc.cache.signal.SignalCacheData
+import org.webctc.adapter.http.auth.UserSession
+import org.webctc.adapter.legacy.LegacyWorldUpdates
+import org.webctc.adapter.legacy.LegacyPositionSockets
+import org.webctc.application.service.WorldStateStreams
+import org.webctc.domain.PositionTool
+import org.webctc.domain.PositionSelections
+import org.webctc.adapter.http.installWebCTCServerPlugins
+import org.webctc.adapter.minecraft.storage.SignalCacheData
 import org.webctc.common.types.*
 import org.webctc.common.types.rail.LargeRailData
 import org.webctc.common.types.rail.NeighborPos
@@ -45,27 +50,28 @@ import org.webctc.common.types.signal.SignalData
 import org.webctc.common.types.trains.ControlCarState
 import org.webctc.common.types.trains.FormationState
 import org.webctc.railgroup.RailGroupData
-import org.webctc.railgroup.RailGroupStateWS
-import org.webctc.router.GraphQLRouter
-import org.webctc.router.api.FormationsRouter
-import org.webctc.router.api.RailGroupRouter
-import org.webctc.router.api.RailRouter
-import org.webctc.router.api.SignalRouter
+import org.webctc.bootstrap.serverRoutes
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.uuid.Uuid
 
 class WorldStateWebSocketTest : FunSpec() {
+    private val streams = WorldStateStreams()
+    private val railGroups = RailGroupData("test-rail-groups")
+    private val signals = SignalCacheData("test-signals")
     private val pos = PosInt(12, 64, 0)
     private val other = PosInt(13, 64, 0)
     private val player = Uuid.random()
+    private lateinit var legacyUpdates: LegacyWorldUpdates
+    private lateinit var legacyPositions: LegacyPositionSockets
+    private lateinit var positionSelections: PositionSelections
     private val preparations = ConcurrentLinkedQueue<Pair<PositionTool, Boolean>>()
 
     init {
         test("completes only the requested graphql subscription") {
             val rail = LargeRailData(pos, railMaps = emptyList())
             val signal = SignalData(pos, 0f, 1, 1, "signal")
-            railStateStream.reset(mapOf(pos to rail))
-            signalStateStream.reset(mapOf(pos to signal))
+            streams.railStateStream.reset(mapOf(pos to rail))
+            streams.signalStateStream.reset(mapOf(pos to signal))
             withServer { client, base ->
                 client.graphSocket(base) {
                     val request = kotlinxJson.encodeToJsonElement(StateSubscription.serializer(PosInt.serializer()), StateSubscription())
@@ -82,9 +88,9 @@ class WorldStateWebSocketTest : FunSpec() {
                     graphSend(GraphSocketMessage("complete", "signal"))
                     graphSend(GraphSocketMessage("ping"))
                     graphRead().type shouldBe "pong"
-                    signalStateStream.publish(mapOf(pos to signal.copy(signalLevel = 2)))
+                    streams.signalStateStream.publish(mapOf(pos to signal.copy(signalLevel = 2)))
                     val changed = rail.copy(turning = true)
-                    railStateStream.publish(mapOf(pos to changed))
+                    streams.railStateStream.publish(mapOf(pos to changed))
                     val update = graphRead()
                     update.id shouldBe "rail"
                     decodeGraphResult<StateBatch<PosInt, LargeRailData>>(update, "rails").entries shouldBe
@@ -120,8 +126,8 @@ class WorldStateWebSocketTest : FunSpec() {
             val rotated = initial.copy(rotation = 90f)
             val changedLevel = rotated.copy(signalLevel = 1)
             val second = SignalData(other, 0f, 3, 1, "other")
-            SignalCacheData.signalMapCache = mutableMapOf(pos to initial, other to second)
-            signalStateStream.reset(SignalCacheData.signalMapCache)
+            signals.replace(mapOf(pos to initial, other to second))
+            streams.signalStateStream.reset(signals.snapshot())
             withServer { client, base ->
                 val path = "$base/api/signals"
                 val http = client.get(path.replaceFirst("ws:", "http:")).bodyAsText()
@@ -137,12 +143,12 @@ class WorldStateWebSocketTest : FunSpec() {
                     snapshot.snapshot.shouldBeTrue()
                     applied.apply(snapshot)
                     applied.valuesByKey() shouldBe mapOf(pos to initial, other to second)
-                    signalStateStream.publish(mapOf(pos to rotated, other to second))
+                    streams.signalStateStream.publish(mapOf(pos to rotated, other to second))
                     val live = graphNext<StateBatch<PosInt, SignalData>>(StateSubscriptionField.SIGNALS)
                     live.entries shouldBe listOf(StateEntry(pos, 1, rotated))
                     applied.apply(live)
                 }
-                signalStateStream.publish(mapOf(pos to changedLevel))
+                streams.signalStateStream.publish(mapOf(pos to changedLevel))
                 client.graphSocket(base) {
                     graphSubscribe(StateSubscriptionField.SIGNALS, applied.subscription())
                     val replay = graphNext<StateBatch<PosInt, SignalData>>(StateSubscriptionField.SIGNALS)
@@ -150,7 +156,7 @@ class WorldStateWebSocketTest : FunSpec() {
                     replay.entries shouldBe listOf(StateEntry(pos, 2, changedLevel), StateEntry(other, 1, null))
                     applied.apply(replay)
                     applied.valuesByKey() shouldBe mapOf(pos to changedLevel)
-                    signalStateStream.publish(mapOf(pos to initial))
+                    streams.signalStateStream.publish(mapOf(pos to initial))
                     graphNext<StateBatch<PosInt, SignalData>>(StateSubscriptionField.SIGNALS).entries shouldBe
                         listOf(StateEntry(pos, 3, initial))
                 }
@@ -169,7 +175,7 @@ class WorldStateWebSocketTest : FunSpec() {
             val initial = FormationState(id, 2, car, "driver", 0f)
             val moved = initial.copy(controlCar = car.copy(pos = PosDouble(2.0, 2.0, 3.0)), speed = 1f)
             val doorsOpen = moved.copy(controlCar = car.copy(pos = PosDouble(2.0, 2.0, 3.0), doorOpen = true))
-            formationStateStream.reset(mapOf(id to initial))
+            streams.formationStateStream.reset(mapOf(id to initial))
             withServer { client, base ->
                 val applied = AppliedStates<Long, FormationState>(null)
                 client.graphSocket(base) {
@@ -178,14 +184,14 @@ class WorldStateWebSocketTest : FunSpec() {
                     snapshot.snapshot.shouldBeTrue()
                     applied.apply(snapshot)
                     applied.valuesByKey() shouldBe mapOf(id to initial)
-                    formationStateStream.publish(mapOf(id to initial.copy()))
-                    formationStateStream.publish(mapOf(id to moved))
+                    streams.formationStateStream.publish(mapOf(id to initial.copy()))
+                    streams.formationStateStream.publish(mapOf(id to moved))
                     val live = graphNext<StateBatch<Long, FormationState>>(StateSubscriptionField.FORMATIONS)
                     live.entries shouldBe listOf(StateEntry(id, 1, moved))
                     applied.apply(live)
                 }
-                formationStateStream.publish(mapOf(id to doorsOpen))
-                formationStateStream.publish(emptyMap())
+                streams.formationStateStream.publish(mapOf(id to doorsOpen))
+                streams.formationStateStream.publish(emptyMap())
                 client.graphSocket(base) {
                     graphSubscribe(StateSubscriptionField.FORMATIONS, applied.subscription())
                     val replay = graphNext<StateBatch<Long, FormationState>>(StateSubscriptionField.FORMATIONS)
@@ -194,7 +200,7 @@ class WorldStateWebSocketTest : FunSpec() {
                     applied.apply(replay)
                     applied.valuesByKey().shouldBeEmpty()
                     val withoutControlCar = initial.copy(controlCar = null)
-                    formationStateStream.publish(mapOf(id to withoutControlCar))
+                    streams.formationStateStream.publish(mapOf(id to withoutControlCar))
                     graphNext<StateBatch<Long, FormationState>>(StateSubscriptionField.FORMATIONS).entries shouldBe
                         listOf(StateEntry(id, 4, withoutControlCar))
                 }
@@ -208,47 +214,47 @@ class WorldStateWebSocketTest : FunSpec() {
             val occupied = rail.copy(isTrainOnRail = true)
             val turning = rail.copy(turning = true)
             val second = LargeRailData(other, railMaps = emptyList())
-            railStateStream.reset(mapOf(pos to rail))
+            streams.railStateStream.reset(mapOf(pos to rail))
             withServer { client, base ->
                 val url = "$base/api/rails/ws"
                 val applied = AppliedStates<PosInt, LargeRailData>(null)
                 client.graphSocket(base) {
                     graphSubscribe(StateSubscriptionField.RAILS, applied.subscription())
                     val rawSnapshot = incoming.receive() as Frame.Text
-                    railStateStream.publish(mapOf(pos to occupied, other to second))
-                    val snapshot = decodeGraphFrame<StateBatch<PosInt, LargeRailData>>(rawSnapshot.readText(), StateSubscriptionField.RAILS)
+                    streams.railStateStream.publish(mapOf(pos to occupied, other to second))
+                    val snapshot = decodeGraphFrame<StateBatch<PosInt, GraphRail>>(rawSnapshot.readText(), StateSubscriptionField.RAILS).toDomainRails()
                     snapshot.snapshot.shouldBeTrue()
                     applied.apply(snapshot)
                     applied.valuesByKey() shouldBe mapOf(pos to rail)
-                    val live = graphNext<StateBatch<PosInt, LargeRailData>>(StateSubscriptionField.RAILS)
+                    val live = graphNext<StateBatch<PosInt, GraphRail>>(StateSubscriptionField.RAILS).toDomainRails()
                     live.snapshot.shouldBeFalse()
                     live.entries shouldBe listOf(StateEntry(pos, 1, occupied), StateEntry(other, 1, second))
                     applied.apply(live)
                 }
-                railStateStream.publish(mapOf(pos to turning, other to second))
-                railStateStream.publish(mapOf(other to second))
+                streams.railStateStream.publish(mapOf(pos to turning, other to second))
+                streams.railStateStream.publish(mapOf(other to second))
                 client.graphSocket(base) {
                     graphSubscribe(StateSubscriptionField.RAILS, applied.subscription())
-                    val replay = graphNext<StateBatch<PosInt, LargeRailData>>(StateSubscriptionField.RAILS)
+                    val replay = graphNext<StateBatch<PosInt, GraphRail>>(StateSubscriptionField.RAILS).toDomainRails()
                     replay.snapshot.shouldBeFalse()
                     replay.entries shouldBe listOf(StateEntry(pos, 2, turning), StateEntry(pos, 3, null))
                     applied.apply(replay)
                     applied.valuesByKey() shouldBe mapOf(other to second)
-                    railStateStream.publish(mapOf(pos to occupied, other to second))
-                    graphNext<StateBatch<PosInt, LargeRailData>>(StateSubscriptionField.RAILS).entries shouldBe
+                    streams.railStateStream.publish(mapOf(pos to occupied, other to second))
+                    graphNext<StateBatch<PosInt, GraphRail>>(StateSubscriptionField.RAILS).toDomainRails().entries shouldBe
                         listOf(StateEntry(pos, 4, occupied))
                 }
                 client.webSocket(url) {
-                    while (RailRouter.connections.isEmpty()) delay(1)
-                    RailRouter.connections.single().session.sendSerialized(listOf(rail))
+                    while (legacyUpdates.railConnections.isEmpty()) delay(1)
+                    legacyUpdates.rails(listOf(rail))
                     receiveDeserialized<List<LargeRailData>>() shouldBe listOf(rail)
                 }
                 repeat(4097) { index ->
-                    railStateStream.publish(mapOf(pos to rail.copy(turning = index % 2 == 0), other to second))
+                    streams.railStateStream.publish(mapOf(pos to rail.copy(turning = index % 2 == 0), other to second))
                 }
                 client.graphSocket(base) {
                     graphSubscribe(StateSubscriptionField.RAILS, applied.subscription())
-                    val snapshot = graphNext<StateBatch<PosInt, LargeRailData>>(StateSubscriptionField.RAILS)
+                    val snapshot = graphNext<StateBatch<PosInt, GraphRail>>(StateSubscriptionField.RAILS).toDomainRails()
                     snapshot.snapshot.shouldBeTrue()
                     applied.apply(snapshot)
                     applied.valuesByKey() shouldBe mapOf(pos to turning, other to second)
@@ -262,8 +268,8 @@ class WorldStateWebSocketTest : FunSpec() {
             val initial = RailGroupState(uuid, false, false, false, null)
             val locked = initial.copy(locked = true)
             val reserved = initial.copy(reserved = true)
-            RailGroupData.railGroupList.add(group)
-            railGroupStateStream.reset(mapOf(uuid to initial))
+            railGroups.definitions.add(group)
+            streams.railGroupStateStream.reset(mapOf(uuid to initial))
             withServer { client, base ->
                 val url = "$base/api/railgroups/state/ws"
                 val applied = AppliedStates<Uuid, RailGroupState>(setOf(uuid))
@@ -274,26 +280,26 @@ class WorldStateWebSocketTest : FunSpec() {
                     snapshot.entries shouldBe listOf(StateEntry(uuid, 0, initial))
                     applied.apply(snapshot)
                 }
-                railGroupStateStream.publish(mapOf(uuid to locked))
-                railGroupStateStream.publish(mapOf(uuid to reserved))
+                streams.railGroupStateStream.publish(mapOf(uuid to locked))
+                streams.railGroupStateStream.publish(mapOf(uuid to reserved))
                 client.graphSocket(base) {
                     graphSubscribe(StateSubscriptionField.RAIL_GROUPS, applied.subscription())
                     val replay = graphNext<StateBatch<Uuid, RailGroupState>>(StateSubscriptionField.RAIL_GROUPS)
                     replay.snapshot.shouldBeFalse()
                     replay.entries shouldBe listOf(StateEntry(uuid, 1, locked), StateEntry(uuid, 2, reserved))
                     applied.apply(replay)
-                    railGroupStateStream.publish(emptyMap())
+                    streams.railGroupStateStream.publish(emptyMap())
                     applied.apply(graphNext(StateSubscriptionField.RAIL_GROUPS))
                     applied.valuesByKey().shouldBeEmpty()
                 }
                 client.webSocket(url) {
                     sendSerialized(setOf(uuid))
-                    while (RailGroupStateWS.railGroupStateWSMap.isEmpty()) delay(1)
-                    RailGroupStateWS.sendAll()
+                    while (legacyUpdates.railGroupConnections.isEmpty()) delay(1)
+                    legacyUpdates.railGroups(emptyMap())
                     receiveDeserialized<RailGroupState>() shouldBe initial
                 }
                 repeat(4097) { index ->
-                    railGroupStateStream.publish(mapOf(uuid to initial.copy(locked = index % 2 == 0)))
+                    streams.railGroupStateStream.publish(mapOf(uuid to initial.copy(locked = index % 2 == 0)))
                 }
                 client.graphSocket(base) {
                     graphSubscribe(StateSubscriptionField.RAIL_GROUPS, applied.subscription())
@@ -306,18 +312,17 @@ class WorldStateWebSocketTest : FunSpec() {
         }
 
         test("authenticated block picker resumes without issuing another tool") {
-            checkPicker(PositionTool.BLOCK, "block", RailGroupRouter.blockPosConnection)
+            checkPicker(PositionTool.BLOCK, "block")
         }
 
         test("authenticated signal picker resumes without issuing another tool") {
-            checkPicker(PositionTool.SIGNAL, "signal", RailGroupRouter.signalPosConnection)
+            checkPicker(PositionTool.SIGNAL, "signal")
         }
     }
 
     private suspend fun checkPicker(
         tool: PositionTool,
         path: String,
-        legacy: Map<Uuid, org.webctc.router.api.Connection?>,
     ) = withServer { client, base ->
         val url = "$base/api/railgroups/ws/$path"
         client.get("${base.replaceFirst("ws:", "http:")}/test-session")
@@ -366,8 +371,8 @@ class WorldStateWebSocketTest : FunSpec() {
         }
         preparations.toList() shouldBe listOf(tool to true)
         client.webSocket(url) {
-            while (legacy[player] == null) delay(1)
-            legacy.getValue(player)!!.session.sendSerialized(pos)
+            while (legacyPositions.connection(player, tool) == null) delay(1)
+            legacyUpdates.position(player, tool, pos) {} shouldBe true
             receiveDeserialized<PosInt>() shouldBe pos
         }
         preparations.toList() shouldBe listOf(tool to true, tool to false)
@@ -375,24 +380,24 @@ class WorldStateWebSocketTest : FunSpec() {
 
     private suspend fun withServer(block: suspend (HttpClient, String) -> Unit) {
         preparations.clear()
+        val components = testServerApplication(streams, railGroups, signals = signals) { uuid, tool, reuse ->
+            uuid shouldBe player
+            preparations.add(tool to reuse)
+        }
+        positionSelections = components.koin.get()
+        legacyUpdates = components.koin.get()
+        legacyPositions = components.koin.get()
+        val routes = serverRoutes(components)
         val server = embeddedServer(Netty, host = "127.0.0.1", port = 0) {
             installWebCTCServerPlugins()
             routing {
                 get("/test-session") {
-                    call.sessions.set(WebCTCCore.UserSession("test", player))
+                    call.sessions.set(UserSession("test", player))
                     call.respondText("OK")
                 }
-                route("/graphql", GraphQLRouter { uuid, tool ->
-                    uuid shouldBe player
-                    preparations.add(tool to true)
-                }.install(this))
-                route("/api/rails", RailRouter().install(this))
-                route("/api/signals", SignalRouter().install(this))
-                route("/api/formations", FormationsRouter().install(this))
-                route("/api/railgroups", RailGroupRouter { uuid, tool, reuse ->
-                    uuid shouldBe player
-                    preparations.add(tool to reuse)
-                }.install(this))
+                for (path in listOf("/graphql", "/api/rails", "/api/signals", "/api/formations", "/api/railgroups")) {
+                    route(path, routes.getValue(path).install(this))
+                }
             }
         }.start()
         val client = HttpClient(CIO) {
@@ -405,9 +410,10 @@ class WorldStateWebSocketTest : FunSpec() {
         } finally {
             client.close()
             server.stop(0, 1000)
-            RailGroupData.railGroupList.clear()
-            SignalCacheData.signalMapCache.clear()
+            railGroups.definitions.restore(emptyList(), emptyList())
+            signals.replace(emptyMap())
             positionSelections.reset()
+            components.close()
         }
     }
 }

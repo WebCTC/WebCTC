@@ -44,7 +44,6 @@ kotlin {
         val jsMain by getting {
             dependencies {
                 implementation(ktorCl("js"))
-                implementation(ktorCl("websockets"))
                 implementation(ktorCl("content-negotiation"))
                 implementation(ktor("serialization-kotlinx-json"))
                 implementation("com.apollographql.apollo:apollo-runtime:5.2.0")
@@ -75,7 +74,6 @@ apollo {
         srcDir("src/main/graphql")
         schemaFile.set(project(":mc").layout.buildDirectory.file("generated/ksp/main/resources/webctcSchema.graphqls"))
         mapScalarToKotlinLong("Long")
-        mapScalar("JSON", "org.webctc.common.types.rail.IRailMapData")
     }
 }
 

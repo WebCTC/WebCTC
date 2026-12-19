@@ -8,13 +8,14 @@ plugins {
     kotlin("jvm")
     kotlin("plugin.serialization")
     id("com.google.devtools.ksp")
+    id("io.insert-koin.compiler.plugin") version "1.2.1"
     id("com.gtnewhorizons.gtnhconvention")
 }
 
 ksp {
     // The processor resolves its compiler dependencies separately from the Java 8 server runtime.
     arg("apolloService", "webctc")
-    arg("apolloPackageName", "org.webctc.graphql.generated")
+    arg("apolloPackageName", "org.webctc.adapter.graphql.generated")
 }
 
 val apolloExecutionSources by configurations.creating {
@@ -92,7 +93,7 @@ val generateOpenApi by tasks.registering(JavaExec::class) {
     mainClass.set("org.webctc.openapi.gen.OpenApiGeneratorKt")
     args(
         layout.projectDirectory.dir("src/main/kotlin").asFile.absolutePath,
-        layout.projectDirectory.file("src/main/kotlin/org/webctc/WebCTCCore.kt").asFile.absolutePath,
+        layout.projectDirectory.file("src/main/kotlin/org/webctc/bootstrap/ServerApplication.kt").asFile.absolutePath,
         generatedOpenApi.get().asFile.absolutePath,
         commonSourceRoot.asFile.absolutePath,
         layout.projectDirectory.dir("src/main/kotlin").asFile.absolutePath,
@@ -128,11 +129,14 @@ val shadedMod = tasks.named<ShadowJar>("shadowJar") {
     fromRootDocs()
     fromFrontendAssets()
     fromOpenApiAssets()
+    relocate("org.koin", "org.webctc.shadow.org.koin")
     relocate("com.apollographql.execution", "org.webctc.shadow.com.apollographql.execution")
 
     minimize {
         // Apollo's JSON readers and writers are needed at runtime by the generated bindings.
         exclude(dependency("com.apollographql.apollo:.*:.*"))
+        exclude(dependency("io.insert-koin:.*:.*"))
+        exclude(dependency("co.touchlab:.*:.*"))
     }
 
     dependencies {

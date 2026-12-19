@@ -1,22 +1,16 @@
 package components.tecon.viewer
 
-import client
+import org.webctc.front.graphql.OperateTeConMutation
 import components.tecon.editor.SvgWithDot
 import components.tecon.editor.element.*
-import io.ktor.client.call.*
-import io.ktor.client.request.*
-import io.ktor.client.statement.*
-import io.ktor.http.*
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import org.webctc.common.types.tecon.*
 import org.webctc.common.types.tecon.shape.*
 import react.FC
 import react.Props
-import react.useEffect
 import react.useState
 import utils.*
-import kotlin.time.Duration.Companion.seconds
 
 external interface TeConViewerProps : Props {
     var teConUuid: String
@@ -37,16 +31,10 @@ val TeConViewer = FC<TeConViewerProps> { props ->
         parts.filterIsInstance<Signal>().map { it.signalPos }.toSet()
     )
 
-    val polledRuntime by useIntervalData<TeConRuntimeState>("/api/tecons/${props.teConUuid}/runtime", 1.seconds)
-    var localRuntime by useState<TeConRuntimeState>()
+    val runtime = useTeConRuntime(props.teConUuid)
     var armedLeverId by useState<String?>(null)
     var armedSide by useState<TeConLeverSide?>(null)
 
-    useEffect(polledRuntime) {
-        polledRuntime?.let { localRuntime = it }
-    }
-
-    val runtime = localRuntime
     val leverRuntimeById = runtime?.leverStates?.associateBy { it.leverId }.orEmpty()
 
     fun clearArmed() {
@@ -57,14 +45,8 @@ val TeConViewer = FC<TeConViewerProps> { props ->
     fun operate(request: TeConOperateRequest, onDone: () -> Unit = {}) {
         MainScope().launch {
             runCatching {
-                val response = client.post("/api/tecons/${props.teConUuid}/operate") {
-                    contentType(ContentType.Application.Json)
-                    setBody(request)
-                }
-                val payload = runCatching { response.body<TeConOperateResponse>() }.getOrNull()
-                payload ?: TeConOperateResponse(false, response.bodyAsText())
+                executeMutation(OperateTeConMutation(props.teConUuid, request.toGraphInput())).operateTeCon
             }.onSuccess {
-                localRuntime = it.runtimeState
                 if (it.ok) {
                     onDone()
                 }

@@ -13,29 +13,49 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
+import io.ktor.server.sessions.sessions
+import io.ktor.server.sessions.set
+import org.webctc.adapter.http.auth.UserSession
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
-import org.webctc.installWebCTCServerPlugins
+import org.webctc.adapter.http.installWebCTCServerPlugins
+import org.webctc.application.service.WorldStateStreams
+import org.webctc.adapter.minecraft.storage.TeConData
 import org.webctc.common.types.PosDouble
 import org.webctc.common.types.PosInt
+import org.webctc.common.types.PosInt2D
+import org.webctc.common.types.railgroup.RailGroup
+import org.webctc.common.types.railgroup.RailGroupFolder
+import org.webctc.common.types.railgroup.RailGroupState
+import org.webctc.common.types.tecon.shape.TrainNumber
+import org.webctc.domain.PositionSelections
+import org.webctc.domain.PositionTool
+import org.webctc.railgroup.RailGroupData
+import kotlin.uuid.Uuid
 import org.webctc.common.types.kotlinxJson
 import org.webctc.common.types.rail.LargeRailData
 import org.webctc.common.types.rail.NeighborPos
 import org.webctc.common.types.rail.RailMapData
+import org.webctc.common.types.rail.RailMapSwitchData
 import org.webctc.common.types.rail.WebCTCRailPosition
 import org.webctc.common.types.signal.SignalData
 import org.webctc.common.types.tecon.TeCon
 import org.webctc.common.types.tecon.TeConRuntimeState
+import org.webctc.common.types.tecon.TeConLeverRuntimeState
+import org.webctc.common.types.tecon.TeConLeverSide
+import org.webctc.common.types.tecon.shape.DirectLeverSide
+import org.webctc.common.types.tecon.shape.TeConLever
 import org.webctc.common.types.tecon.shape.Signal
 import org.webctc.common.types.trains.ControlCarState
 import org.webctc.common.types.trains.FormationState
-import org.webctc.router.GraphQLRouter
+import org.webctc.bootstrap.serverRoutes
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
@@ -45,39 +65,57 @@ class ApolloBrowserTest : FunSpec({
 
     test("production map resumes Apollo subscriptions and shares signal updates with TeCon")
         .config(enabled = chrome?.isFile == true) {
+        val streams = WorldStateStreams()
         val executable = requireNotNull(chrome)
         val bundle = File("../front/build/dist/js/productionExecutable/front.js")
         check(bundle.isFile) { "Production frontend bundle is missing" }
         val id = 9_007_199_254_740_993L
         val car = ControlCarState(PosDouble(0.0, 64.0, 0.0), "Apollo initial", "", false)
         val initial = FormationState(id, 2, car, "", 0f)
-        formationStateStream.reset(mapOf(initial.id to initial))
+        streams.formationStateStream.reset(mapOf(initial.id to initial))
         val railPos = PosInt(12, 64, 0)
         val nextPos = PosInt(13, 64, 0)
         val start = WebCTCRailPosition(railPos.x, railPos.y, railPos.z, 0, 0, 0, 12.25, 64.0, 0.0)
         val end = start.copy(blockX = nextPos.x, posX = 13.25)
         val rail = LargeRailData(railPos, railMaps = listOf(RailMapData(start, end, 1.0, NeighborPos(railPos, nextPos))))
-        railStateStream.reset(mapOf(railPos to rail))
+        streams.railStateStream.reset(mapOf(railPos to rail))
         val signal = SignalData(PosInt(-12, 64, 3), 30f, 0, 1, "signal")
-        signalStateStream.reset(mapOf(signal.pos to signal))
-        val tecon = TeCon(parts = listOf(Signal(signalPos = signal.pos)))
+        streams.signalStateStream.reset(mapOf(signal.pos to signal))
+        val lever = TeConLever(id = "fixture", left = DirectLeverSide())
+        val railGroups = RailGroupData("test-rail-groups")
+        val teCons = TeConData("test-tecons")
+        val group = RailGroup(name = "Apollo picker fixture")
+        railGroups.definitions.add(group)
+        val movingFolder = railGroups.definitions.add(RailGroupFolder(name = "Move source folder"))
+        val destination = railGroups.definitions.add(RailGroupFolder(name = "Move destination"))
+        val staleGroup = railGroups.definitions.add(RailGroup(name = "Move stale group"))
+        val initialGroup = RailGroupState(group.uuid, false, false, true, "Panel initial")
+        streams.railGroupStateStream.reset(mapOf(group.uuid to initialGroup))
+        val trainNumber = TrainNumber(end = PosInt2D(80, 30), railGroupList = setOf(group.uuid))
+        val tecon = TeCon(parts = listOf(Signal(signalPos = signal.pos), lever, trainNumber))
+        val active = TeConLeverRuntimeState(leverId = lever.id, activeSide = TeConLeverSide.L, cancelable = true)
+        val runtime = TeConRuntimeState(listOf(active))
+        streams.teConRuntimeStream.reset(mapOf(tecon.uuid to runtime))
+        teCons.definitions.add(tecon)
+        val player = Uuid.random()
+        val prepared = java.util.concurrent.ConcurrentLinkedQueue<PositionTool>()
+        val components = testServerApplication(streams, railGroups, teCons) { uuid, tool, _ ->
+            uuid shouldBe player
+            prepared.add(tool)
+        }
+        val positions = components.koin.get<PositionSelections>()
+        val routes = serverRoutes(components)
         val server = embeddedServer(Netty, host = "127.0.0.1", port = 0) {
             installWebCTCServerPlugins()
             routing {
-                route("/graphql", GraphQLRouter().install(this))
+                route("/graphql", routes.getValue("/graphql").install(this))
                 get("/") {
+                    call.sessions.set(UserSession("browser-fixture", player))
                     call.respondText("<!doctype html><html><body><script>$captureApollo</script>" +
                         "<script src='/front.js'></script></body></html>",
                         ContentType.Text.Html)
                 }
                 get("/front.js") { call.respondFile(bundle) }
-                get("/api/waypoints") { call.respondText("[]", ContentType.Application.Json) }
-                get("/api/tecons/${tecon.uuid}") {
-                    call.respondText(kotlinxJson.encodeToString(tecon), ContentType.Application.Json)
-                }
-                get("/api/tecons/${tecon.uuid}/runtime") {
-                    call.respondText(kotlinxJson.encodeToString(TeConRuntimeState()), ContentType.Application.Json)
-                }
             }
         }.start()
         val client = HttpClient(CIO) { install(WebSockets) }
@@ -88,7 +126,7 @@ class ApolloBrowserTest : FunSpec({
             "--remote-debugging-port=0", "--user-data-dir=${profile.absolutePath}", "about:blank",
         ).redirectErrorStream(true).redirectOutput(chromeLog).start()
         try {
-            withTimeout(45_000) {
+            withTimeout(60_000) {
                 val portFile = File(profile, "DevToolsActivePort")
                 while (!portFile.isFile || portFile.length() == 0L) {
                     check(process.isAlive) { chromeLog.readText() }
@@ -102,26 +140,35 @@ class ApolloBrowserTest : FunSpec({
                     val port = server.engine.resolvedConnectors().single().port
                     devTools.call("Page.navigate", "url" to "http://127.0.0.1:$port/")
                     devTools.waitFor("document.body?.innerText.includes('Apollo initial')")
-                    devTools.waitFor("document.getElementById('rail,12,64,0')?.firstElementChild?.getAttribute('x1') === '12.25'")
+                    val railElement = "document.getElementById('rail,12,64,0')"
+                    devTools.waitFor("$railElement?.firstElementChild?.getAttribute('x1') === '12.25'")
+                    streams.railStateStream.publish(mapOf(railPos to rail.copy(isTrainOnRail = true)))
+                    devTools.waitFor("$railElement?.getAttribute('stroke') === 'red'")
 
                     val signalMarker = "document.getElementById('signal,${signal.pos}')"
                     devTools.waitFor("$signalMarker?.getAttribute('fill') === 'darkslategray'")
                     devTools.assertApollo("window.apolloFixture.signalFields.includes('blockDirection,rotation,signalLevel')")
-                    signalStateStream.publish(emptyMap())
+                    streams.signalStateStream.publish(emptyMap())
                     devTools.waitFor("$signalMarker === null")
 
                     // Cross the production Ktor ping interval and its pong timeout with no state updates.
                     delay(21_000)
                     devTools.assertApollo("window.apolloFixture.isInitialSubscriptionOpen()")
                     val live = initial.copy(controlCar = car.copy(name = "Apollo live"))
-                    formationStateStream.publish(mapOf(live.id to live))
+                    streams.formationStateStream.publish(mapOf(live.id to live))
                     devTools.waitFor("document.body?.innerText.includes('Apollo live')")
                     devTools.assertApollo("window.apolloFixture.isInitialSubscriptionOpen()")
 
                     devTools.evaluate("window.apolloFixture.socket.close(4000, 'test disconnect')")
                     val resumed = live.copy(controlCar = car.copy(name = "Apollo resumed"))
-                    formationStateStream.publish(mapOf(resumed.id to resumed))
+                    streams.formationStateStream.publish(mapOf(resumed.id to resumed))
+                    val switch = RailMapSwitchData(start, end, 1.0, NeighborPos(railPos, nextPos), true)
+                    streams.railStateStream.publish(mapOf(railPos to rail.copy(railMaps = listOf(switch))))
+                    streams.signalStateStream.publish(mapOf(signal.pos to signal))
                     devTools.waitFor("document.body?.innerText.includes('Apollo resumed')")
+                    devTools.waitFor("$railElement?.firstElementChild?.getAttribute('stroke') === 'gray'")
+                    devTools.waitFor("$signalMarker?.getAttribute('fill') === 'darkslategray'")
+                    streams.signalStateStream.publish(emptyMap())
                     devTools.assertApollo("window.apolloFixture.trace.some(event => " +
                         "event.type === 'close' && event.code === 4000 && event.reason === 'test disconnect')")
                     val requests = devTools.evaluate("JSON.stringify(window.apolloFixture.requests)")
@@ -137,13 +184,74 @@ class ApolloBrowserTest : FunSpec({
 
                     devTools.evaluate("history.pushState(null, '', '/p/tecons/view/${tecon.uuid}'); " +
                         "window.dispatchEvent(new PopStateEvent('popstate'))")
+                    val leverSide = "document.querySelector('g[transform] > rect[x=\"-42\"]')"
+                    devTools.waitFor("$leverSide?.getAttribute('fill') === 'gold'")
+                    devTools.waitFor("document.body.innerText.includes('Panel initial')")
+                    streams.railGroupStateStream.publish(mapOf(group.uuid to initialGroup.copy(trainName = "Panel live")))
+                    devTools.waitFor("document.body.innerText.includes('Panel live')")
+                    streams.teConRuntimeStream.publish(mapOf(tecon.uuid to TeConRuntimeState(listOf(active.copy(cancelable = false)))))
+                    devTools.waitFor("$leverSide?.getAttribute('fill') === 'orange'")
+                    devTools.evaluate("window.apolloFixture.runtimeSocket.close(4000, 'runtime disconnect')")
+                    streams.teConRuntimeStream.publish(emptyMap())
+                    streams.railGroupStateStream.publish(mapOf(group.uuid to initialGroup.copy(trainName = "Panel resumed")))
+                    devTools.waitFor("document.body.innerText.includes('Panel resumed')")
+                    devTools.waitFor("$leverSide?.getAttribute('fill') === '#d0d0d0'")
+                    devTools.assertApollo("window.apolloFixture.runtimeRequests.some(it => it.epoch && it.seq === 1)")
                     val teconSignal = "document.querySelector('g[transform] > circle[r=\"12\"]')"
                     devTools.waitFor("$teconSignal && getComputedStyle($teconSignal).fill === 'rgb(32, 32, 32)'")
-                    signalStateStream.publish(mapOf(signal.pos to signal.copy(signalLevel = 2)))
+                    streams.signalStateStream.publish(mapOf(signal.pos to signal.copy(signalLevel = 2)))
                     devTools.waitFor("$teconSignal && getComputedStyle($teconSignal).fill === 'rgb(124, 252, 0)'")
                     devTools.assertApollo("window.apolloFixture.signalFields.includes('signalLevel')")
-                    signalStateStream.publish(emptyMap())
+                    streams.signalStateStream.publish(emptyMap())
                     devTools.waitFor("$teconSignal && getComputedStyle($teconSignal).fill === 'rgb(32, 32, 32)'")
+
+                    devTools.evaluate("history.pushState(null, '', '/p/railgroup'); window.dispatchEvent(new PopStateEvent('popstate'))")
+                    val groupButton = "[...document.querySelectorAll('.MuiListItemButton-root')].find(el => el.innerText.includes('Apollo picker fixture'))"
+                    devTools.waitFor("!!($groupButton)")
+                    devTools.evaluate("($groupButton).click()")
+                    val receiveButtons = "[...document.querySelectorAll('button')].filter(el => el.textContent.trim() === 'Receive')"
+                    devTools.waitFor("$receiveButtons.length >= 2")
+                    for ((index, tool) in listOf(PositionTool.BLOCK, PositionTool.SIGNAL).withIndex()) {
+                        val requestsForTool = "window.apolloFixture.pickerRequests.filter(it => it.tool === '${tool.name}')"
+                        val picker = "window.apolloFixture.pickerSocket"
+                        devTools.evaluate("$receiveButtons[$index].click()")
+                        devTools.waitFor("$requestsForTool.some(it => it.initial)")
+                        val first = PosInt(123 + index, 64, 4)
+                        val second = PosInt(133 + index, 64, 6)
+                        positions.publish(player, tool, first) shouldBe true
+                        devTools.waitFor("[...document.querySelectorAll('[role=dialog] input')].some(el => el.value === '${first.x}')")
+                        devTools.evaluate("$picker.close(4000, 'picker disconnect')")
+                        positions.publish(player, tool, second)
+                        devTools.waitFor("[...document.querySelectorAll('[role=dialog] input')].some(el => el.value === '${second.x}')")
+                        devTools.assertApollo("$requestsForTool.some(it => it.epoch && it.cursors.some(cursor => cursor.seq === 1))")
+                        devTools.evaluate("[...document.querySelectorAll('[role=dialog] button')].find(el => el.textContent.trim() === 'Close').click()")
+                        devTools.waitFor("document.querySelector('[role=dialog]') === null")
+                    }
+                    prepared.toList() shouldBe listOf(PositionTool.BLOCK, PositionTool.SIGNAL)
+
+                    fun treeButton(label: String) =
+                        "[...document.querySelectorAll('.MuiListItemButton-root')].find(el => el.textContent.includes('$label'))"
+                    val source = treeButton(movingFolder.name)
+                    val target = treeButton(destination.name)
+                    val stale = treeButton(staleGroup.name)
+                    devTools.waitFor("!!($source) && !!($target) && !!($stale)")
+                    railGroups.definitions.removeGroup(staleGroup.uuid) shouldBe true
+                    for (button in listOf(groupButton, source, stale)) {
+                        devTools.evaluate("($button).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))")
+                    }
+                    devTools.evaluate("""
+                        (() => {
+                            const dataTransfer = new DataTransfer();
+                            ($source).closest('[draggable=true]').dispatchEvent(
+                                new DragEvent('dragstart', { bubbles: true, dataTransfer }));
+                            ($target).dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+                        })()
+                    """.trimIndent())
+                    devTools.waitFor("document.querySelector('[role=alert]')?.textContent.includes('current saved locations')")
+                    devTools.waitFor("!($stale) && !document.body.innerText.includes('${movingFolder.name}')")
+                    railGroups.definitions.folder(movingFolder.uuid)?.parentUuid shouldBe destination.uuid
+                    devTools.evaluate("($target).click()")
+                    devTools.waitFor("document.body.innerText.includes('${movingFolder.name}')")
                 }
             }
         } finally {
@@ -154,6 +262,9 @@ class ApolloBrowserTest : FunSpec({
                 process.waitFor(2, TimeUnit.SECONDS)
             }
             server.stop(0, 1000)
+            components.close()
+            teCons.definitions.remove(tecon.uuid)
+            railGroups.definitions.removeGroup(group.uuid)
             profile.deleteRecursively()
         }
     }
@@ -186,8 +297,12 @@ private class DevTools(private val socket: DefaultClientWebSocketSession) {
     }
 
     suspend fun waitFor(expression: String) {
-        withTimeout(10_000) {
+        val matched = withTimeoutOrNull(10_000) {
             while (evaluate(expression)?.jsonPrimitive?.booleanOrNull != true) delay(25)
+            true
+        }
+        check(matched == true) {
+            "Timed out waiting for $expression: " + evaluate("document.body?.innerText.slice(0, 400)")
         }
     }
 
@@ -201,7 +316,7 @@ private class DevTools(private val socket: DefaultClientWebSocketSession) {
 
 private val captureApollo = """
     (() => {
-        const fixture = window.apolloFixture = { requests: [], signalFields: [], trace: [], socket: null, id: null, completed: false };
+        const fixture = window.apolloFixture = { requests: [], runtimeRequests: [], pickerRequests: [], signalFields: [], trace: [], socket: null, id: null, completed: false };
         const sockets = new WeakMap();
         let nextSocket = 0;
         window.WebSocket = new Proxy(WebSocket, {
@@ -213,6 +328,10 @@ private val captureApollo = """
                     socket.addEventListener('open', () => fixture.trace.push({ socket: index, type: 'open', url: socket.url }));
                     socket.addEventListener('message', event => {
                         const message = JSON.parse(event.data);
+                        if (message.payload?.data?.positions?.snapshot) {
+                            const request = fixture.pickerRequests.find(it => it.id === message.id);
+                            if (request) request.initial = true;
+                        }
                         for (const entry of message.payload?.data?.signals?.entries ?? []) {
                             if (entry.value) fixture.signalFields.push(Object.keys(entry.value).sort().join(','));
                         }
@@ -236,6 +355,15 @@ private val captureApollo = """
                     window.apolloFixture.requests.push(text);
                     window.apolloFixture.socket = this;
                     window.apolloFixture.id = message.id;
+                }
+                if (message.type === 'subscribe' && message.payload.operationName === 'WatchTeConRuntime') {
+                    fixture.runtimeRequests.push(message.payload.variables);
+                    fixture.runtimeSocket = this;
+                }
+                if (message.type === 'subscribe' && message.payload.operationName === 'WatchPositionSelection') {
+                    const vars = message.payload.variables;
+                    fixture.pickerRequests.push({ id: message.id, tool: vars.tool, ...vars.request });
+                    fixture.pickerSocket = this;
                 }
                 if (message.type === 'complete' && message.id === window.apolloFixture.id) {
                     window.apolloFixture.completed = true;
