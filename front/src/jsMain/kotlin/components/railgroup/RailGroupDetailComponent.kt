@@ -109,14 +109,14 @@ val RailGroupDetail = FC<RailGroupDetailProps> { props ->
             title = "RedStone Pos"
             posList = rsList
             updatePosList = { rsList = it }
-            wsPath = "/api/railgroups/ws/block"
+            positionTool = "BLOCK"
         }
 
         BoxPosIntList {
             title = "Display Pos"
             posList = displayList
             updatePosList = { displayList = it }
-            wsPath = "/api/railgroups/ws/signal"
+            positionTool = "SIGNAL"
         }
 
         BoxRailGroupList {

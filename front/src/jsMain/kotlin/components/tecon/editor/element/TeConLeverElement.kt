@@ -536,13 +536,13 @@ private val OperationEditor = FC<OperationEditorProps> { props ->
                 }
                 BoxPosIntList {
                     title = "Lock RedStone Pos"
-                    wsPath = "/api/railgroups/ws/block"
+                    positionTool = "BLOCK"
                     posList = operation.lockedRedStonePosSet
                     updatePosList = { props.onChange(operation.copy(lockedRedStonePosSet = it)) }
                 }
                 BoxPosIntList {
                     title = "Reserve RedStone Pos"
-                    wsPath = "/api/railgroups/ws/block"
+                    positionTool = "BLOCK"
                     posList = operation.reservedRedStonePosSet
                     updatePosList = { props.onChange(operation.copy(reservedRedStonePosSet = it)) }
                 }
@@ -550,7 +550,7 @@ private val OperationEditor = FC<OperationEditorProps> { props ->
 
             is RedStoneOperation -> BoxPosIntList {
                 title = "RedStone Pos"
-                wsPath = "/api/railgroups/ws/block"
+                positionTool = "BLOCK"
                 posList = operation.redStonePosSet
                 updatePosList = { props.onChange(operation.copy(redStonePosSet = it)) }
             }
