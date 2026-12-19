@@ -4,13 +4,13 @@ import io.ktor.http.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.websocket.*
-import jp.ngt.ngtlib.util.NGTUtil
 import jp.ngt.rtm.electric.TileEntitySignal
 import jp.ngt.rtm.modelpack.modelset.ModelSetSignal
 import org.webctc.cache.signal.SignalCacheData
 import org.webctc.common.types.PosInt
 import org.webctc.common.types.signal.SignalData
 import org.webctc.openapi.OpenApiRoute
+import org.webctc.railgroup.signalLevel
 import org.webctc.router.WebCTCRouter
 import org.webctc.signal.SignalStateWS
 
@@ -91,7 +91,7 @@ fun TileEntitySignal.toDataClass(): SignalData {
     return SignalData(
         PosInt(this.xCoord, this.yCoord, this.zCoord),
         this.rotation,
-        NGTUtil.getField(TileEntitySignal::class.java, this, "signalLevel") as Int,
+        this.signalLevel,
 //        signalType = getSignalTypes(this),
         this.blockDirection,
         this.modelName
