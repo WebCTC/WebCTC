@@ -19,6 +19,7 @@ import org.webctc.common.types.railgroup.*
 import org.webctc.router.api.getControlCar
 import org.webctc.router.api.getCurrentRailObj
 import org.webctc.router.api.toData
+import java.lang.invoke.MethodHandles
 import kotlin.uuid.Uuid
 
 fun RailGroup.isTrainOnRail(): Boolean {
@@ -247,11 +248,13 @@ fun RailGroup.hasSwitch(): Boolean {
         .any { it.railMaps.any { it is RailMapSwitchData } }
 }
 
+private val signalLevelGetter = TileEntitySignal::class.java
+    .getDeclaredField("signalLevel")
+    .apply { isAccessible = true }
+    .let { MethodHandles.lookup().unreflectGetter(it) }
+
 val TileEntitySignal.signalLevel: Int
-    get() = this.javaClass.fields
-        .find { it.name == "signalLevel" }
-        ?.apply { this.isAccessible = true }
-        ?.get(this) as? Int ?: 0
+    get() = signalLevelGetter.invokeExact(this) as Int
 
 fun List<NBTBase>.toNBTTagList(): NBTTagList {
     return NBTTagList().apply {
