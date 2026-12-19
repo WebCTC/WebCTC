@@ -19,7 +19,7 @@ import kotlin.uuid.Uuid
 
 external interface PosIntListProps : Props {
     var title: String
-    var wsPath: String
+    var positionTool: String
     var posList: Set<PosInt>
     var updatePosList: (Set<PosInt>) -> Unit
 }
@@ -28,7 +28,7 @@ val BoxPosIntList = FC<PosIntListProps> { props ->
     val title = props.title
     val list = props.posList
     val setter = props.updatePosList
-    val wsPath = props.wsPath
+    val positionTool = props.positionTool
 
     var open by useState<Uuid?>(null)
 
@@ -85,7 +85,7 @@ val BoxPosIntList = FC<PosIntListProps> { props ->
 
     DialogReceivePos {
         this.title = title
-        this.wsPath = wsPath
+        this.positionTool = positionTool
         this.uuid = open
         this.onSave = {
             open = null

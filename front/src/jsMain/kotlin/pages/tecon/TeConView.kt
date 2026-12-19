@@ -1,5 +1,6 @@
 package pages.tecon
 
+import utils.useTeCon
 import components.Header
 import components.tecon.editor.SvgWithDot
 import components.tecon.viewer.TeConViewer
@@ -13,7 +14,6 @@ import tanstack.react.router.useNavigate
 import tanstack.react.router.useParams
 import tanstack.router.core.ParamName
 import tanstack.router.core.RoutePath
-import utils.useData
 import web.cssom.*
 
 val TeConView = FC {
@@ -21,7 +21,7 @@ val TeConView = FC {
     val uuid = params[ParamName("uuid")]
     val navigate = useNavigate()
 
-    val tecon by useData<TeCon>("/api/tecons/$uuid") {
+    val tecon by useTeCon(uuid.toString()) {
         navigate { to = RoutePath("/p/tecons") }
 
     }

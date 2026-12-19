@@ -110,7 +110,7 @@ val AccordionSwitchSetting = FC<BoxSwitchSettingProps> { props ->
                     switchSetting.copy(switchRsPos = it)
                         .also(updateSwitchSetting)
                 }
-                wsPath = "/api/railgroups/ws/block"
+                positionTool = "BLOCK"
             }
             Box {
                 Box {

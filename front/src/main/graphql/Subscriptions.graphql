@@ -1,0 +1,89 @@
+subscription WatchRailStates($request: PositionSubscription!) {
+  rails(request: $request) {
+    epoch
+    snapshot
+    entries {
+      key { ...BlockPosition }
+      seq
+      value { ...RailFields }
+    }
+  }
+}
+
+subscription WatchSignalStates($request: PositionSubscription!) {
+  signals(request: $request) {
+    epoch
+    snapshot
+    entries {
+      key { ...BlockPosition }
+      seq
+      value { rotation signalLevel blockDirection }
+    }
+  }
+}
+
+subscription WatchTeConSignals($request: PositionSubscription!) {
+  signals(request: $request) {
+    epoch
+    snapshot
+    entries {
+      key { ...BlockPosition }
+      seq
+      value { signalLevel }
+    }
+  }
+}
+
+subscription WatchTeConRuntime($target: ID!, $epoch: String, $seq: Long) {
+  teConRuntime(target: $target, epoch: $epoch, seq: $seq) {
+    target
+    epoch
+    snapshot
+    entries {
+      seq
+      leverStates { leverId activeSide routeId actionName cancelable }
+    }
+  }
+}
+
+subscription WatchFormationStates($request: FormationSubscription!) {
+  formations(request: $request) {
+    epoch
+    snapshot
+    entries {
+      key
+      seq
+      value { id carCount driver speed controlCar { pos { x y z } name driver doorOpen } }
+    }
+  }
+}
+
+subscription WatchRailGroupStates($request: RailGroupSubscription!) {
+  railGroups(request: $request) {
+    epoch
+    snapshot
+    entries {
+      key
+      seq
+      value { uuid locked reserved trainOnRail trainName }
+    }
+  }
+}
+
+subscription WatchPositionSelection($request: PositionSubscription!, $target: ID!, $tool: PositionTool!) {
+  positions(request: $request, target: $target, tool: $tool) {
+    epoch
+    snapshot
+    entries { key { ...BlockPosition } seq value }
+  }
+}
+
+mutation BeginPositionSelection($target: ID!, $tool: PositionTool!) {
+  startPositionSelection(target: $target, tool: $tool)
+}
+
+fragment BlockPosition on Position {
+  x
+  y
+  z
+}

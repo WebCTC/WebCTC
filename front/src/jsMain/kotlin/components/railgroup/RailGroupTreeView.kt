@@ -74,8 +74,7 @@ external interface RailGroupTreeViewProps : Props {
     var onCreateFolder: (parentUuid: Uuid?) -> Unit
     var onRenameFolder: (folder: RailGroupFolder, newName: String) -> Unit
     var onDeleteFolder: (folder: RailGroupFolder) -> Unit
-    var onMoveFolders: (uuids: Set<Uuid>, newParentUuid: Uuid?) -> Unit
-    var onMoveRailGroups: (uuids: Set<Uuid>, newFolderUuid: Uuid?) -> Unit
+    var onMove: (uuids: Set<Uuid>, destination: Uuid?) -> Unit
 }
 
 val RailGroupTreeView = FC<RailGroupTreeViewProps> { props ->
@@ -101,8 +100,7 @@ val RailGroupTreeView = FC<RailGroupTreeViewProps> { props ->
                 this.onCreateFolder = props.onCreateFolder
                 this.onRenameFolder = props.onRenameFolder
                 this.onDeleteFolder = props.onDeleteFolder
-                this.onMoveFolders = props.onMoveFolders
-                this.onMoveRailGroups = props.onMoveRailGroups
+                this.onMove = props.onMove
             }
         }
     }
@@ -122,8 +120,7 @@ external interface RGTreeNodeProps : Props {
     var onCreateFolder: (parentUuid: Uuid?) -> Unit
     var onRenameFolder: (folder: RailGroupFolder, newName: String) -> Unit
     var onDeleteFolder: (folder: RailGroupFolder) -> Unit
-    var onMoveFolders: (uuids: Set<Uuid>, newParentUuid: Uuid?) -> Unit
-    var onMoveRailGroups: (uuids: Set<Uuid>, newFolderUuid: Uuid?) -> Unit
+    var onMove: (uuids: Set<Uuid>, destination: Uuid?) -> Unit
 }
 
 val RGTreeNodeFC: FC<RGTreeNodeProps> = FC { props ->
@@ -156,10 +153,7 @@ val RGTreeNodeFC: FC<RGTreeNodeProps> = FC { props ->
                     if (drag != null && drag.second != rg.uuid) {
                         val targetFolder = rg.folderUuid
                         val uuids = if (drag.second in props.selectedUUIDs) props.selectedUUIDs else setOf(drag.second)
-                        val folderUuids = uuids.filter { uid -> props.folders.any { it.uuid == uid } }.toSet()
-                        val rgUuids = uuids.filter { uid -> props.folders.none { it.uuid == uid } }.toSet()
-                        if (folderUuids.isNotEmpty()) props.onMoveFolders(folderUuids, targetFolder)
-                        if (rgUuids.isNotEmpty()) props.onMoveRailGroups(rgUuids, targetFolder)
+                        props.onMove(uuids, targetFolder)
                     }
                 }
                 RailGroupNodeComponent {
@@ -201,8 +195,7 @@ val RGTreeNodeFC: FC<RGTreeNodeProps> = FC { props ->
                 this.onCreateFolder = props.onCreateFolder
                 this.onRenameFolder = props.onRenameFolder
                 this.onDeleteFolder = props.onDeleteFolder
-                this.onMoveFolders = props.onMoveFolders
-                this.onMoveRailGroups = props.onMoveRailGroups
+                this.onMove = props.onMove
             }
         }
     }
@@ -222,8 +215,7 @@ external interface RGFolderNodeProps : Props {
     var onCreateFolder: (parentUuid: Uuid?) -> Unit
     var onRenameFolder: (folder: RailGroupFolder, newName: String) -> Unit
     var onDeleteFolder: (folder: RailGroupFolder) -> Unit
-    var onMoveFolders: (uuids: Set<Uuid>, newParentUuid: Uuid?) -> Unit
-    var onMoveRailGroups: (uuids: Set<Uuid>, newFolderUuid: Uuid?) -> Unit
+    var onMove: (uuids: Set<Uuid>, destination: Uuid?) -> Unit
 }
 
 val RGFolderNodeFC: FC<RGFolderNodeProps> = FC { props ->
@@ -237,14 +229,6 @@ val RGFolderNodeFC: FC<RGFolderNodeProps> = FC { props ->
     var isDragOver by useState(false)
 
     val isSelected = folder.uuid in props.selectedUUIDs
-
-    fun resolveUuidsForDrop(): Pair<Set<Uuid>, Set<Uuid>>? {
-        val drag = currentDrag ?: return null
-        val all = if (drag.second in props.selectedUUIDs) props.selectedUUIDs else setOf(drag.second)
-        val folderUuids = all.filter { uid -> props.folders.any { it.uuid == uid } }.toSet()
-        val rgUuids = all.filter { uid -> props.folders.none { it.uuid == uid } }.toSet()
-        return folderUuids to rgUuids
-    }
 
     Box {
         onDragOver = { e ->
@@ -273,12 +257,11 @@ val RGFolderNodeFC: FC<RGFolderNodeProps> = FC { props ->
         onDrop = { e ->
             e.preventDefault()
             isDragOver = false
-            val resolved = resolveUuidsForDrop()
+            val drag = currentDrag
             currentDrag = null
-            if (resolved != null) {
-                val (folderUuids, rgUuids) = resolved
-                if (folderUuids.isNotEmpty()) props.onMoveFolders(folderUuids, folder.uuid)
-                if (rgUuids.isNotEmpty()) props.onMoveRailGroups(rgUuids, folder.uuid)
+            if (drag != null) {
+                val uuids = if (drag.second in props.selectedUUIDs) props.selectedUUIDs else setOf(drag.second)
+                props.onMove(uuids, folder.uuid)
             }
         }
 
@@ -376,8 +359,7 @@ val RGFolderNodeFC: FC<RGFolderNodeProps> = FC { props ->
                     this.onCreateFolder = props.onCreateFolder
                     this.onRenameFolder = props.onRenameFolder
                     this.onDeleteFolder = props.onDeleteFolder
-                    this.onMoveFolders = props.onMoveFolders
-                    this.onMoveRailGroups = props.onMoveRailGroups
+                    this.onMove = props.onMove
                 }
             }
         }

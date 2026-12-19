@@ -1,6 +1,5 @@
 package components.map
 
-import org.webctc.common.types.signal.SignalData
 import react.FC
 import react.Props
 import react.dom.svg.ReactSVG.circle
@@ -14,13 +13,13 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 external interface SignalProps : Props {
-    var signal: SignalData
+    var signal: SignalState
     var cx: Double
     var cy: Double
 }
 
 external interface SignalGroupProps : Props {
-    var signals: List<SignalData>
+    var signals: List<SignalState>
 }
 
 val WSignal = FC<SignalProps> {

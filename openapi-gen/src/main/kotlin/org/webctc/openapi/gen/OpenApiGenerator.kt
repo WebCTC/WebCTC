@@ -57,7 +57,7 @@ private data class SchemaIndex(
 
 private fun parseRegistrations(file: File): List<RouteRegistration> {
     val text = file.readText()
-    val regex = Regex("""RouterManager\.registerRouter\("([^"]+)",\s*([A-Za-z0-9_]+)\(\)\)""")
+    val regex = Regex(""""([^"]+)"\s+to\s+koin\.get<([A-Za-z0-9_]+)>\(\)""")
     return regex.findAll(text)
         .map { RouteRegistration(it.groupValues[1], it.groupValues[2]) }
         .toList()
