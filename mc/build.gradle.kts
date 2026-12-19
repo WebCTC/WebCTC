@@ -140,6 +140,13 @@ val shadedMod = tasks.named<ShadowJar>("shadowJar") {
     }
 }
 
+tasks.test {
+    useJUnitPlatform()
+    val shadedJar = shadedMod.flatMap { it.archiveFile }
+    inputs.file(shadedJar)
+    systemProperty("webctc.shadedJar", shadedJar.get().asFile.absolutePath)
+}
+
 tasks.register<Jar>("slimJar") {
     dependsOn(tasks.classes)
     archiveClassifier.set("slim")
