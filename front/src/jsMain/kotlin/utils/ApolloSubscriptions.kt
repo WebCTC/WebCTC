@@ -5,6 +5,8 @@ import com.apollographql.apollo.api.Optional
 import com.apollographql.apollo.api.Subscription
 import com.apollographql.apollo.network.websocket.GraphQLWsProtocol
 import com.apollographql.apollo.network.websocket.WebSocketNetworkTransport
+import components.map.RailDrawing
+import components.map.RailSegment
 import components.map.SignalState
 import js.coroutines.awaitCancellation
 import kotlinx.browser.window
@@ -106,7 +108,14 @@ internal val railStatesSource = ApolloStateSource(
     { data ->
         val batch = data.rails
         StateBatch(batch.epoch, batch.snapshot, batch.entries.map { entry ->
-            StateEntry(entry.key.blockPosition.toPos(), entry.seq, entry.value?.railFields?.toDomain())
+            StateEntry(entry.key.blockPosition.toPos(), entry.seq, entry.value?.let { rail ->
+                RailDrawing(rail.isTrainOnRail, rail.railMaps.map { segment ->
+                    RailSegment(
+                        segment.startRP.posX, segment.startRP.posZ,
+                        segment.endRP.posX, segment.endRP.posZ, segment.isNotActive == true,
+                    )
+                })
+            })
         })
     },
 )

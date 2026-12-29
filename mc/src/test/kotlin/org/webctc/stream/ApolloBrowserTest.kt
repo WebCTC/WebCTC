@@ -78,7 +78,14 @@ class ApolloBrowserTest : FunSpec({
         val start = WebCTCRailPosition(railPos.x, railPos.y, railPos.z, 0, 0, 0, 12.25, 64.0, 0.0)
         val end = start.copy(blockX = nextPos.x, posX = 13.25)
         val rail = LargeRailData(railPos, railMaps = listOf(RailMapData(start, end, 1.0, NeighborPos(railPos, nextPos))))
-        streams.railStateStream.reset(mapOf(railPos to rail))
+        val distantPos = PosInt(-300, 64, 0)
+        val distantEnd = PosInt(-299, 64, 0)
+        val distantStartRP = start.copy(blockX = distantPos.x, posX = -299.75)
+        val distantEndRP = end.copy(blockX = distantEnd.x, posX = -298.75)
+        val distantRail = LargeRailData(distantPos, railMaps = listOf(
+            RailMapData(distantStartRP, distantEndRP, 1.0, NeighborPos(distantPos, distantEnd))
+        ))
+        streams.railStateStream.reset(mapOf(railPos to rail, distantPos to distantRail))
         val signal = SignalData(PosInt(-12, 64, 3), 30f, 0, 1, "signal")
         streams.signalStateStream.reset(mapOf(signal.pos to signal))
         val lever = TeConLever(id = "fixture", left = DirectLeverSide())
@@ -140,10 +147,13 @@ class ApolloBrowserTest : FunSpec({
                     val port = server.engine.resolvedConnectors().single().port
                     devTools.call("Page.navigate", "url" to "http://127.0.0.1:$port/")
                     devTools.waitFor("document.body?.innerText.includes('Apollo initial')")
-                    val railElement = "document.getElementById('rail,12,64,0')"
-                    devTools.waitFor("$railElement?.firstElementChild?.getAttribute('x1') === '12.25'")
-                    streams.railStateStream.publish(mapOf(railPos to rail.copy(isTrainOnRail = true)))
+                    val railElement = """document.querySelector('path[d^="M12.25 "]')"""
+                    val distantElement = """document.querySelector('path[d^="M-299.75 "]')"""
+                    devTools.waitFor("$railElement?.getAttribute('stroke') === 'white' && $distantElement !== null")
+                    devTools.evaluate("window.unchangedRailPath = $distantElement")
+                    streams.railStateStream.publish(mapOf(railPos to rail.copy(isTrainOnRail = true), distantPos to distantRail))
                     devTools.waitFor("$railElement?.getAttribute('stroke') === 'red'")
+                    devTools.assertApollo("$distantElement === window.unchangedRailPath")
 
                     val signalMarker = "document.getElementById('signal,${signal.pos}')"
                     devTools.waitFor("$signalMarker?.getAttribute('fill') === 'darkslategray'")
@@ -163,10 +173,10 @@ class ApolloBrowserTest : FunSpec({
                     val resumed = live.copy(controlCar = car.copy(name = "Apollo resumed"))
                     streams.formationStateStream.publish(mapOf(resumed.id to resumed))
                     val switch = RailMapSwitchData(start, end, 1.0, NeighborPos(railPos, nextPos), true)
-                    streams.railStateStream.publish(mapOf(railPos to rail.copy(railMaps = listOf(switch))))
+                    streams.railStateStream.publish(mapOf(railPos to rail.copy(isTrainOnRail = true, railMaps = listOf(switch))))
                     streams.signalStateStream.publish(mapOf(signal.pos to signal))
                     devTools.waitFor("document.body?.innerText.includes('Apollo resumed')")
-                    devTools.waitFor("$railElement?.firstElementChild?.getAttribute('stroke') === 'gray'")
+                    devTools.waitFor("$railElement?.getAttribute('stroke') === 'gray' && $distantElement === null")
                     devTools.waitFor("$signalMarker?.getAttribute('fill') === 'darkslategray'")
                     streams.signalStateStream.publish(emptyMap())
                     devTools.assertApollo("window.apolloFixture.trace.some(event => " +
@@ -178,6 +188,7 @@ class ApolloBrowserTest : FunSpec({
                             "JSON.parse(text).payload.variables.request.epoch != null)",
                     )?.jsonPrimitive?.boolean
                     withClue(requests.toString()) { resumedFromCursor shouldBe true }
+
                     devTools.evaluate("history.pushState(null, '', '/login'); window.dispatchEvent(new PopStateEvent('popstate'))")
                     devTools.waitFor("window.apolloFixture.completed")
                     println(devTools.evaluate("JSON.stringify(window.apolloFixture.trace)")?.jsonPrimitive?.content)

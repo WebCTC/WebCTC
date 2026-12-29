@@ -5,7 +5,7 @@ import utils.useEditSignals
 import utils.useWaypoints
 import components.Header
 import components.map.MapPanzoomSvg
-import components.map.WRail
+import components.map.StaticRailLayer
 import components.map.WSignalGroup
 import components.map.toSignalState
 import components.map.WWayPoint
@@ -82,10 +82,7 @@ val WayPointEditor = FC {
                 }
             }
             MapPanzoomSvg {
-                g {
-                    stroke = "white"
-                    railList.forEach { WRail { largeRailData = it } }
-                }
+                StaticRailLayer { rails = railList }
                 g {
                     stroke = "lightgray"
                     strokeWidth = 0.5

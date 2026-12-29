@@ -11,7 +11,6 @@ import mui.material.CssBaseline
 import mui.material.List
 import mui.material.Paper
 import mui.system.sx
-import org.webctc.common.types.waypoint.WayPoint
 import react.*
 import react.dom.svg.ReactSVG.g
 import react.dom.svg.ReactSVG.svg
@@ -21,7 +20,6 @@ import web.svg.SVGElement
 import kotlin.math.min
 
 val MapView = FC {
-    val railList = useStateSubscription(railStatesSource)
     val signalList = useStateSubscription(signalStatesSource)
     val formationList = useStateSubscription(formationStatesSource)
     val waypointList by useWaypoints()
@@ -117,10 +115,7 @@ val MapView = FC {
             MapSVG {
                 g {
                     ref = mtxRef
-                    g {
-                        stroke = "white"
-                        railList.forEach { WRail { largeRailData = it } }
-                    }
+                    LiveRailLayer {}
                     g {
                         stroke = "lightgray"
                         strokeWidth = 0.5

@@ -5,7 +5,14 @@ subscription WatchRailStates($request: PositionSubscription!) {
     entries {
       key { ...BlockPosition }
       seq
-      value { ...RailFields }
+      value {
+        isTrainOnRail
+        railMaps {
+          startRP { posX posZ }
+          endRP { posX posZ }
+          isNotActive
+        }
+      }
     }
   }
 }

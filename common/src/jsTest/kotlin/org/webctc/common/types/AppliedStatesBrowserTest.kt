@@ -33,7 +33,10 @@ class AppliedStatesBrowserTest : FunSpec({
         applied.subscription().cursors shouldBe listOf(StateCursor("a", 0L))
         applied.valuesByKey() shouldBe mapOf("a" to 1)
 
-        applied.apply(StateBatch("world", false, listOf(StateEntry("a", 1, null), StateEntry("b", 1, 3))))
+        val changes = applied.apply(StateBatch("world", false, listOf(
+            StateEntry("a", 0, 99), StateEntry("a", 1, null), StateEntry("b", 1, 3),
+        )))
+        changes.toList() shouldBe listOf(StateEntry("a", 1, null), StateEntry("b", 1, 3))
         applied.subscription().cursors shouldBe listOf(StateCursor("a", 1L), StateCursor("b", 1L))
         applied.valuesByKey() shouldBe mapOf("b" to 3)
     }
