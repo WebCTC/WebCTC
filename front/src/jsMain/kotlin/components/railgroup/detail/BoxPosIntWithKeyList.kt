@@ -19,14 +19,14 @@ external interface PosIntWithKeyListProps : Props {
     var title: String
     var posList: Set<PosIntWithKey>
     var updatePosList: (Set<PosIntWithKey>) -> Unit
-    var wsPath: String
+    var positionTool: String
 }
 
 val BoxPosIntWithKeyList = FC<PosIntWithKeyListProps> { props ->
     val title = props.title
     val list = props.posList
     val setter = props.updatePosList
-    val wsPath = props.wsPath
+    val positionTool = props.positionTool
 
     var open by useState<Uuid?> { null }
 
@@ -83,7 +83,7 @@ val BoxPosIntWithKeyList = FC<PosIntWithKeyListProps> { props ->
 
     DialogReceivePos {
         this.title = title
-        this.wsPath = wsPath
+        this.positionTool = positionTool
         this.uuid = open
         this.onSave = { it ->
             open = null

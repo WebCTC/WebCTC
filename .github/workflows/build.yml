@@ -45,6 +45,9 @@ jobs:
             -   name: Make gradlew executable
                 run: chmod +x ./gradlew
 
+            -   name: Check GraphQL schema snapshot
+                run: ./gradlew :mc:checkGraphqlSchema
+
             -   name: Build with Gradle
                 run: ./gradlew build
 

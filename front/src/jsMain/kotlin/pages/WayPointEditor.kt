@@ -1,9 +1,13 @@
 package pages
 
+import utils.useEditRails
+import utils.useEditSignals
+import utils.useWaypoints
 import components.Header
 import components.map.MapPanzoomSvg
-import components.map.WRail
+import components.map.StaticRailLayer
 import components.map.WSignalGroup
+import components.map.toSignalState
 import components.map.WWayPoint
 import components.waypoint.AccordionWayPoint
 import mui.material.Box
@@ -17,13 +21,12 @@ import react.FC
 import react.dom.svg.ReactSVG.g
 import utils.removeAtNew
 import utils.setNew
-import utils.useListData
 import web.cssom.*
 
 val WayPointEditor = FC {
-    val railList by useListData<LargeRailData>("/api/rails")
-    val signalList by useListData<SignalData>("/api/signals")
-    var waypointList by useListData<WayPoint>("/api/waypoints")
+    val railList by useEditRails()
+    val signalList by useEditSignals()
+    var waypointList by useWaypoints()
 
     CssBaseline {}
 
@@ -79,15 +82,12 @@ val WayPointEditor = FC {
                 }
             }
             MapPanzoomSvg {
-                g {
-                    stroke = "white"
-                    railList.forEach { WRail { largeRailData = it } }
-                }
+                StaticRailLayer { rails = railList }
                 g {
                     stroke = "lightgray"
                     strokeWidth = 0.5
                     signalList.groupBy { "${it.pos.x},${it.pos.z}-${it.rotation}" }
-                        .forEach { (_, signals) -> WSignalGroup { this.signals = signals } }
+                        .forEach { (_, signals) -> WSignalGroup { this.signals = signals.map(SignalData::toSignalState) } }
                 }
                 g { waypointList.forEach { WWayPoint { wayPoint = it } } }
             }

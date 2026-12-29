@@ -1,17 +1,29 @@
 package pages
 
-import client
+import utils.fetchRailGroupTree
+import utils.toGraphInput
+import utils.toDomain
+import org.webctc.front.graphql.CreateFolderMutation
+import org.webctc.front.graphql.CreateRailGroupMutation
+import org.webctc.front.graphql.DeleteFolderMutation
+import org.webctc.front.graphql.DeleteRailGroupMutation
+import org.webctc.front.graphql.SaveFolderMutation
+import org.webctc.front.graphql.SaveRailGroupMutation
+import utils.useEditRails
+import utils.useEditSignals
+import utils.useRailGroupDefinitions
+import utils.useRailGroupFolders
+import utils.useWaypoints
+import utils.executeMutation
 import components.Header
 import components.map.MapPanzoomSvg
 import components.map.WRailHover
 import components.map.WSignalGroup
+import components.map.toSignalState
 import components.map.WWayPoint
 import components.railgroup.*
 import emotion.react.Global
 import emotion.react.styles
-import io.ktor.client.call.*
-import io.ktor.client.request.*
-import io.ktor.http.*
 import js.coroutines.awaitCancellation
 import kotlinx.browser.window
 import mui.material.*
@@ -29,17 +41,17 @@ import react.dom.html.ReactHTML.h1
 import react.dom.onChange
 import react.dom.svg.ReactSVG.g
 import utils.useAction
-import utils.useListData
 import web.cssom.*
 import web.html.HTMLInputElement
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.Uuid
 
 val RailGroupManager = FC {
-    val railList by useListData<LargeRailData>("/api/rails")
-    val signalList by useListData<SignalData>("/api/signals")
-    val waypointList by useListData<WayPoint>("/api/waypoints")
-    val (railGroups, setRailGroups) = useListData<RailGroup>("/api/railgroups")
-    val (folders, setFolders) = useListData<RailGroupFolder>("/api/railgroups/folders")
+    val railList by useEditRails()
+    val signalList by useEditSignals()
+    val waypointList by useWaypoints()
+    val (railGroups, setRailGroups) = useRailGroupDefinitions()
+    val (folders, setFolders) = useRailGroupFolders()
     var searchText by useState("")
     val searchResult = useMemo(searchText, railGroups) {
         railGroups.filter { it.name.contains(searchText, ignoreCase = true) }
@@ -52,30 +64,29 @@ val RailGroupManager = FC {
     var activeRailGroupUUID by useState<Uuid?>(null)
     var selectedUUIDs by useState<Set<Uuid>>(setOf())
     var lastClickedUuid by useState<Uuid?>(null)
+    var moveError by useState<String?>(null)
+    val moving = useRef(false)
 
     val activeRailGroup = useMemo(
         activeRailGroupUUID, railGroups
     ) { railGroups.find { it.uuid == activeRailGroupUUID } }
 
     val createRailGroup = useAction {
-        val railGroup: RailGroup = client.post("/api/railgroups").body()
+        val railGroup: RailGroup = executeMutation(CreateRailGroupMutation()).createRailGroup.railGroupFields.toDomain()
         setRailGroups { it.toMutableList().apply { add(railGroup) } }
         activeRailGroupUUID = railGroup.uuid
     }
 
     val deleteRailGroup = useAction<Uuid> { uuid ->
-        client.delete("/api/railgroups/$uuid")
+        executeMutation(DeleteRailGroupMutation(uuid.toString()))
         setRailGroups { it.toMutableList().apply { removeAll { it.uuid == uuid } } }
     }
 
     val createFolder = useAction<Uuid?> { parentUuid ->
-        val folder: RailGroupFolder = client.post("/api/railgroups/folders").body()
+        val folder: RailGroupFolder = executeMutation(CreateFolderMutation()).createFolder.folderFields.toDomain()
         if (parentUuid != null) {
             val updated = folder.copy(parentUuid = parentUuid)
-            client.put("/api/railgroups/folders/${folder.uuid}") {
-                contentType(ContentType.Application.Json)
-                setBody(updated)
-            }
+            executeMutation(SaveFolderMutation(folder.uuid.toString(), updated.toGraphInput()))
             setFolders { it + updated }
         } else {
             setFolders { it + folder }
@@ -84,10 +95,7 @@ val RailGroupManager = FC {
 
     val renameFolder = useAction<RailGroupFolder, String> { folder, newName ->
         val updated = folder.copy(name = newName)
-        client.put("/api/railgroups/folders/${folder.uuid}") {
-            contentType(ContentType.Application.Json)
-            setBody(updated)
-        }
+        executeMutation(SaveFolderMutation(folder.uuid.toString(), updated.toGraphInput()))
         setFolders {
             it.toMutableList().apply {
                 val idx = indexOfFirst { f -> f.uuid == folder.uuid }
@@ -97,7 +105,7 @@ val RailGroupManager = FC {
     }
 
     val deleteFolder = useAction<RailGroupFolder> { folder ->
-        client.delete("/api/railgroups/folders/${folder.uuid}")
+        executeMutation(DeleteFolderMutation(folder.uuid.toString()))
         setFolders {
             it.toMutableList().apply {
                 forEach { f -> if (f.parentUuid == folder.uuid) f.parentUuid = folder.parentUuid }
@@ -132,37 +140,44 @@ val RailGroupManager = FC {
         lastClickedUuid = to
     }
 
-    val moveFolders = useAction<Set<Uuid>, Uuid?> { uuids, newParentUuid ->
-        uuids.forEach { folderUuid ->
-            if (newParentUuid != null && isDescendantOf(folders, folderUuid, newParentUuid)) return@forEach
-            val folder = folders.find { it.uuid == folderUuid } ?: return@forEach
-            val updated = folder.copy(parentUuid = newParentUuid)
-            client.put("/api/railgroups/folders/$folderUuid") {
-                contentType(ContentType.Application.Json)
-                setBody(updated)
+    val move = useAction<Set<Uuid>, Uuid?> { ids, destination ->
+        if (moving.current == true) return@useAction
+        moving.current = true
+        moveError = null
+        try {
+            ids.mapNotNull { id -> folders.find { it.uuid == id } }.forEach { folder ->
+                val id = folder.uuid
+                if (destination != null && isDescendantOf(folders, id, destination)) return@forEach
+                val input = folder.copy(parentUuid = destination).toGraphInput()
+                val saved = executeMutation(SaveFolderMutation(id.toString(), input)).saveFolder.folderFields.toDomain()
+                setFolders { current -> current.map { if (it.uuid == saved.uuid) saved else it } }
             }
-        }
-        setFolders { list ->
-            list.map { f ->
-                if (f.uuid in uuids &&
-                    (newParentUuid == null || !isDescendantOf(list, f.uuid, newParentUuid))
-                ) f.copy(parentUuid = newParentUuid) else f
+            ids.mapNotNull { id -> railGroups.find { it.uuid == id } }.forEach { group ->
+                val id = group.uuid
+                val input = group.copy(folderUuid = destination).toGraphInput()
+                val saved = executeMutation(SaveRailGroupMutation(id.toString(), input)).saveRailGroup.railGroupFields.toDomain()
+                setRailGroups { current -> current.map { if (it.uuid == saved.uuid) saved else it } }
             }
-        }
-        selectedUUIDs = setOf()
-    }
-
-    val moveRailGroups = useAction<Set<Uuid>, Uuid?> { uuids, newFolderUuid ->
-        uuids.forEach { rgUuid ->
-            val rg = railGroups.find { it.uuid == rgUuid } ?: return@forEach
-            rg.folderUuid = newFolderUuid
-            client.put("/api/railgroups/$rgUuid") {
-                contentType(ContentType.Application.Json)
-                setBody(rg)
+            selectedUUIDs = emptySet()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            error.printStackTrace()
+            moveError = "Could not complete the move. Refreshing the list…"
+            try {
+                val saved = fetchRailGroupTree()
+                setFolders { saved.railGroupFolders.map { it.folderFields.toDomain() } }
+                setRailGroups { saved.railGroupDefinitions.map { it.railGroupFields.toDomain() } }
+                moveError = "Could not confirm all moves. The list shows the current saved locations."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (refreshError: Exception) {
+                refreshError.printStackTrace()
+                moveError = "Could not complete the move or refresh the list. Reload the page to check the saved locations."
             }
+        } finally {
+            moving.current = false
         }
-        setRailGroups { it.toMutableList() }
-        selectedUUIDs = setOf()
     }
 
     useLayoutEffectOnce {
@@ -216,7 +231,7 @@ val RailGroupManager = FC {
                     stroke = "lightgray"
                     strokeWidth = 0.5
                     signalList.groupBy { "${it.pos.x},${it.pos.z}-${it.rotation}" }
-                        .forEach { (_, signals) -> WSignalGroup { this.signals = signals } }
+                        .forEach { (_, signals) -> WSignalGroup { this.signals = signals.map(SignalData::toSignalState) } }
                 }
                 g {
                     waypointList.forEach {
@@ -237,6 +252,12 @@ val RailGroupManager = FC {
                 }
                 h1 {
                     +"RailGroups"
+                }
+                moveError?.let { message ->
+                    Alert {
+                        severity = AlertColor.error.unsafeCast<mui.system.Union>()
+                        +message
+                    }
                 }
 
                 Box {
@@ -293,8 +314,7 @@ val RailGroupManager = FC {
                             this.onCreateFolder = { parentUuid -> createFolder(parentUuid) }
                             this.onRenameFolder = { folder, newName -> renameFolder(folder, newName) }
                             this.onDeleteFolder = { folder -> deleteFolder(folder) }
-                            this.onMoveFolders = { uuids, parent -> moveFolders(uuids, parent) }
-                            this.onMoveRailGroups = { uuids, folder -> moveRailGroups(uuids, folder) }
+                            this.onMove = move
                         }
                     } else {
                         List {

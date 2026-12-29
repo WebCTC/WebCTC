@@ -6,7 +6,6 @@ import mui.material.Size
 import mui.system.responsive
 import mui.system.sx
 import org.webctc.common.types.PosInt
-import org.webctc.common.types.signal.SignalState
 import org.webctc.common.types.tecon.shape.Signal
 import pages.xs
 import react.FC
@@ -17,14 +16,14 @@ import react.dom.svg.ReactSVG.line
 import web.cssom.*
 
 external interface SignalElementProps : ITeConElementProps, IShapeElementProps<Signal> {
-    var signalState: SignalState?
+    var signalLevel: Int?
 }
 
 val SignalElement = FC<SignalElementProps> { props ->
     val signal = props.iShape
     val pos = signal.pos
     val rotation = signal.rotation
-    val signalLevel = props.signalState?.level ?: 0
+    val signalLevel = props.signalLevel ?: 0
 
     ITeConElementBase {
         mode = props.mode

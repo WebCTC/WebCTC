@@ -1,61 +1,58 @@
 package org.webctc.webctcex.utils
 
-import jp.ngt.rtm.rail.TileEntityLargeRailSwitchCore
-import org.webctc.WebCTCCore
-import org.webctc.railgroup.RailGroupData
-import org.webctc.router.api.isTurning
+import org.webctc.bootstrap.NashornRuntime
 import kotlin.uuid.Uuid
 
 class RailGroupManager {
     companion object {
         @JvmStatic
         fun setSignal(uuid: String, signal: Int) {
-            return RailGroupData.setSignal(Uuid.parse(uuid), signal)
+            return NashornRuntime.railGroups.setSignal(Uuid.parse(uuid), signal)
         }
 
         @JvmStatic
         fun isTrainOnRail(uuid: String): Boolean {
-            return RailGroupData.isTrainOnRail(Uuid.parse(uuid))
+            return NashornRuntime.railGroups.isOccupied(Uuid.parse(uuid))
         }
 
         @JvmStatic
         fun reserve(uuids: Array<String>, key: String): Boolean {
-            return RailGroupData.reserve(uuids.map { Uuid.parse(it) }.toTypedArray(), key)
+            return NashornRuntime.railGroups.reserve(uuids.map { Uuid.parse(it) }.toTypedArray(), key)
         }
 
         @JvmStatic
         fun release(uuids: Array<String>, key: String) {
-            RailGroupData.release(uuids.map { Uuid.parse(it) }.toTypedArray(), key)
+            NashornRuntime.railGroups.release(uuids.map { Uuid.parse(it) }.toTypedArray(), key)
         }
 
         @JvmStatic
         fun unsafeRelease(uuid: String) {
-            RailGroupData.unsafeRelease(Uuid.parse(uuid))
+            NashornRuntime.railGroups.unsafeRelease(Uuid.parse(uuid))
         }
 
         @JvmStatic
         fun unsafeRelease(uuids: Array<String>) {
-            RailGroupData.unsafeRelease(uuids.map { Uuid.parse(it) }.toTypedArray())
+            NashornRuntime.railGroups.unsafeRelease(uuids.map { Uuid.parse(it) }.toTypedArray())
         }
 
         @JvmStatic
         fun isReserved(uuid: String, key: String): Boolean {
-            return RailGroupData.isReserved(Uuid.parse(uuid), key)
+            return NashornRuntime.railGroups.isReserved(Uuid.parse(uuid), key)
         }
 
         @JvmStatic
         fun isReserved(uuids: Array<String>, key: String): Boolean {
-            return RailGroupData.isReserved(uuids.map { Uuid.parse(it) }.toTypedArray(), key)
+            return NashornRuntime.railGroups.isReserved(uuids.map { Uuid.parse(it) }.toTypedArray(), key)
         }
 
         @JvmStatic
         fun isLocked(uuid: String, key: String): Boolean {
-            return RailGroupData.isLocked(Uuid.parse(uuid), key)
+            return NashornRuntime.railGroups.isLocked(Uuid.parse(uuid), key)
         }
 
         @JvmStatic
         fun isLocked(uuids: Array<String>, key: String): Boolean {
-            return RailGroupData.isLocked(uuids.map { Uuid.parse(it) }.toTypedArray(), key)
+            return NashornRuntime.railGroups.isLocked(uuids.map { Uuid.parse(it) }.toTypedArray(), key)
         }
 
         @Deprecated("Use isTurning instead", ReplaceWith("isTurning(uuid)"))
@@ -66,7 +63,7 @@ class RailGroupManager {
 
         @JvmStatic
         fun isTurning(uuid: String): Boolean {
-            return RailGroupData.isTurning(Uuid.parse(uuid))
+            return NashornRuntime.railGroups.isTurning(Uuid.parse(uuid))
         }
 
         @Deprecated("Use isTurning instead", ReplaceWith("isTurning(x, y, z)"))
@@ -77,14 +74,12 @@ class RailGroupManager {
 
         @JvmStatic
         fun isTurning(x: Int, y: Int, z: Int): Boolean {
-            return WebCTCCore.INSTANCE.server.entityWorld.getTileEntity(x, y, z)?.let {
-                it is TileEntityLargeRailSwitchCore && it.isTurning()
-            } == true
+            return NashornRuntime.isTurningAt(x, y, z)
         }
 
         @JvmStatic
         fun getTrainName(uuid: String): String? {
-            return RailGroupData.getTrainName(Uuid.parse(uuid))
+            return NashornRuntime.railGroups.trainName(Uuid.parse(uuid))
         }
     }
 }

@@ -1,13 +1,13 @@
 package components.railgroup
 
-import client
+import utils.toGraphInput
+import org.webctc.front.graphql.SaveRailGroupMutation
+import utils.executeMutation
 import components.common.DeleteButtonWithDialog
 import components.common.OutlinedInputWithLabel
 import components.railgroup.detail.*
 import emotion.react.Global
 import emotion.react.styles
-import io.ktor.client.request.*
-import io.ktor.http.*
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import mui.material.Box
@@ -62,15 +62,14 @@ val RailGroupDetail = FC<RailGroupDetailProps> { props ->
         )
 
         MainScope().launch {
-            client.put("/api/railgroups/${rg.uuid}") {
-                contentType(ContentType.Application.Json)
-                parameter("uuid", rg.uuid)
-                setBody(changedRailGroup)
-            }
+            try {
+                executeMutation(SaveRailGroupMutation(rg.uuid.toString(), changedRailGroup.toGraphInput()))
 
-            rg.updateBy(changedRailGroup)
-            props.onSave(changedRailGroup)
-            sending = false
+                rg.updateBy(changedRailGroup)
+                props.onSave(changedRailGroup)
+            } finally {
+                sending = false
+            }
         }
     }
 
@@ -109,14 +108,14 @@ val RailGroupDetail = FC<RailGroupDetailProps> { props ->
             title = "RedStone Pos"
             posList = rsList
             updatePosList = { rsList = it }
-            wsPath = "/api/railgroups/ws/block"
+            positionTool = "BLOCK"
         }
 
         BoxPosIntList {
             title = "Display Pos"
             posList = displayList
             updatePosList = { displayList = it }
-            wsPath = "/api/railgroups/ws/signal"
+            positionTool = "SIGNAL"
         }
 
         BoxRailGroupList {

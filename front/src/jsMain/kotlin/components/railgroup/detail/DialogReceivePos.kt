@@ -1,25 +1,25 @@
 package components.railgroup.detail
 
-import client
-import io.ktor.client.plugins.websocket.*
-import io.ktor.http.*
-import io.ktor.websocket.*
 import js.coroutines.awaitCancellation
-import kotlinx.browser.window
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import mui.icons.material.Delete
 import mui.material.*
 import mui.system.sx
+import org.webctc.common.types.AppliedStates
 import org.webctc.common.types.PosInt
+import org.webctc.front.graphql.type.PositionTool
 import react.*
+import utils.beginPositionSelection
+import utils.collectApolloState
+import utils.positionSelectionSource
 import utils.removeAtNew
 import web.cssom.px
 import kotlin.uuid.Uuid
 
 external interface DialogReceivePosProps : Props {
     var title: String
-    var wsPath: String
+    var positionTool: String
     var uuid: Uuid?
     var onSave: (list: Set<PosInt>) -> Unit
     var onClose: () -> Unit
@@ -27,40 +27,35 @@ external interface DialogReceivePosProps : Props {
 
 val DialogReceivePos = FC<DialogReceivePosProps> { props ->
     val title = props.title
-    val wsPath = props.wsPath
+    val positionTool = props.positionTool
     val uuid = props.uuid
     val open = uuid != null
     val onSave = props.onSave
     val onClose = props.onClose
 
-    val protocol = window.location.protocol
-    val wsProtocol = if (protocol == "https:") URLProtocol.WSS else URLProtocol.WS
-    val port = window.location.port.toIntOrNull() ?: wsProtocol.defaultPort
-
     var (data, setData) = useState(setOf<PosInt>())
-    var session by useState<WebSocketSession?>(null)
 
-    useEffect(open) {
+    useEffect(uuid, positionTool) {
         if (!open) {
             return@useEffect
         }
-        MainScope().launch {
-            client.ws(wsPath, {
-                url.protocol = wsProtocol
-                url.port = port
-            }) {
-                session = this
-                while (true) {
-                    val received = receiveDeserialized<PosInt>()
-                    setData { it + received }
-                }
+        setData { emptySet() }
+        val selectionId = Uuid.random().toString()
+        val tool = PositionTool.valueOf(positionTool)
+        val applied = AppliedStates<PosInt, Long>(null)
+        val job = MainScope().launch {
+            collectApolloState(
+                source = positionSelectionSource(selectionId, tool),
+                request = applied::subscription,
+                beforeSubscribe = { it.beginPositionSelection(selectionId, tool) },
+            ) { batch ->
+                val previous = if (batch.epoch == applied.epoch) applied.valuesByKey() else emptyMap()
+                applied.apply(batch)
+                val additions = applied.valuesByKey().filter { (pos, clicks) -> clicks != previous[pos] }.keys
+                setData { it + additions }
             }
         }
-        awaitCancellation {
-            MainScope().launch {
-                session?.close()
-            }
-        }
+        awaitCancellation { job.cancel() }
     }
 
     Dialog {

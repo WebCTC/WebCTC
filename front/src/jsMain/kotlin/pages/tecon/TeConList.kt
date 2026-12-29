@@ -1,9 +1,9 @@
 package pages.tecon
 
-import client
+import org.webctc.front.graphql.CreateTeConMutation
+import utils.useTeCons
+import utils.executeMutation
 import components.Header
-import io.ktor.client.call.*
-import io.ktor.client.request.*
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import mui.icons.material.Edit
@@ -17,11 +17,10 @@ import react.create
 import react.dom.html.ReactHTML.h1
 import tanstack.react.router.useNavigate
 import tanstack.router.core.RoutePath
-import utils.useListData
 import web.cssom.px
 
 val TeConList = FC {
-    val teconList by useListData<TeCon>("/api/tecons")
+    val teconList by useTeCons()
     val navigate = useNavigate()
 
     CssBaseline {}
@@ -42,7 +41,7 @@ val TeConList = FC {
                     variant = ButtonVariant.outlined
                     onClick = {
                         MainScope().launch {
-                            val new = client.post("/api/tecons").body<TeCon>()
+                            val new = executeMutation(CreateTeConMutation()).createTeCon
                             navigate { to = RoutePath("edit/${new.uuid}") }
                         }
                     }

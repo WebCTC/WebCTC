@@ -1,6 +1,6 @@
 package components.map
 
-import org.webctc.common.types.trains.FormationData
+import org.webctc.common.types.trains.FormationState
 import react.FC
 import react.Props
 import react.dom.svg.ReactSVG.g
@@ -10,7 +10,7 @@ import kotlin.math.round
 
 
 external interface FormationProps : Props {
-    var formation: FormationData
+    var formation: FormationState
 }
 
 val WFormation = FC<FormationProps> {
@@ -21,18 +21,17 @@ val WFormation = FC<FormationProps> {
         val pos = controlCar.pos
         val posX = pos.x
         val posZ = pos.z
-        val doorState = controlCar.trainStateData[4] != 0.toByte()
 
         rect {
             x = posX - 3
             y = posZ - 3
             width = 6.0
             height = 6.0
-            fill = if (doorState) "lightgray" else "yellow"
+            fill = if (controlCar.doorOpen) "lightgray" else "yellow"
             stroke = "gray"
         }
 
-        val speed = round(controlCar.speed * 72)
+        val speed = round(formation.speed * 72)
         val name = controlCar.name.let {
             if (it == "no_name") "" else it
         }

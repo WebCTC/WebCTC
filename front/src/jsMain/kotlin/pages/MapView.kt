@@ -11,30 +11,18 @@ import mui.material.CssBaseline
 import mui.material.List
 import mui.material.Paper
 import mui.system.sx
-import org.webctc.common.types.rail.LargeRailData
-import org.webctc.common.types.signal.SignalData
-import org.webctc.common.types.trains.FormationData
-import org.webctc.common.types.waypoint.WayPoint
 import react.*
 import react.dom.svg.ReactSVG.g
 import react.dom.svg.ReactSVG.svg
-import utils.useIntervalListData
-import utils.useListData
-import utils.useListDataWithWebsocket
+import utils.*
 import web.cssom.*
 import web.svg.SVGElement
 import kotlin.math.min
-import kotlin.time.Duration.Companion.seconds
-
-val interval = 3.seconds
 
 val MapView = FC {
-    val railList by useListDataWithWebsocket<LargeRailData>("/api/rails", "/api/rails/ws") { a, b ->
-        a.pos == b.pos
-    }
-    val signalList by useIntervalListData<SignalData>("api/signals", interval)
-    val formationList by useIntervalListData<FormationData>("api/formations", interval)
-    val waypointList by useListData<WayPoint>("api/waypoints")
+    val signalList = useStateSubscription(signalStatesSource)
+    val formationList = useStateSubscription(formationStatesSource)
+    val waypointList by useWaypoints()
 
     var panzoomInstance by useState<dynamic>(null)
 
@@ -127,10 +115,7 @@ val MapView = FC {
             MapSVG {
                 g {
                     ref = mtxRef
-                    g {
-                        stroke = "white"
-                        railList.forEach { WRail { largeRailData = it } }
-                    }
+                    LiveRailLayer {}
                     g {
                         stroke = "lightgray"
                         strokeWidth = 0.5

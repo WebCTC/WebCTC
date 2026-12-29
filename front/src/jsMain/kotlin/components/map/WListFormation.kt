@@ -5,7 +5,7 @@ import mui.material.ListItemButton
 import mui.material.ListItemText
 import mui.material.Paper
 import org.webctc.common.types.PosDouble
-import org.webctc.common.types.trains.FormationData
+import org.webctc.common.types.trains.FormationState
 import org.webctc.common.types.waypoint.WayPoint
 import react.FC
 import react.ReactNode
@@ -13,9 +13,9 @@ import utils.createUniquePairList
 
 
 external interface ListItemFormationProps : ListItemPosIntProps {
-    var formation: FormationData
+    var formation: FormationState
     var waypointList: List<WayPoint>
-    var onClick: (FormationData) -> Unit
+    var onClick: (FormationState) -> Unit
     var selected: Boolean
 }
 
@@ -37,8 +37,6 @@ val ListItemFormation = FC<ListItemFormationProps> {
 
                 val location = pos?.let { getLocationString(waypointList, it) } ?: ""
 
-                val cars = formation.entities
-
                 primary = ReactNode(buildString {
                     controlCarName.takeIf { !it.isNullOrEmpty() }?.let {
                         append(it)
@@ -56,7 +54,7 @@ val ListItemFormation = FC<ListItemFormationProps> {
                         append(" ")
                     }
 
-                    append(cars.size)
+                    append(formation.carCount)
                     append("cars")
                 })
             }

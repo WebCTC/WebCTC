@@ -1,5 +1,6 @@
 package components.railgroup.detail
 
+import utils.useRailGroupDefinition
 import mui.icons.material.Delete
 import mui.material.*
 import mui.material.Size
@@ -9,7 +10,6 @@ import org.webctc.common.uuid.isValidUUIDString
 import react.*
 import react.dom.onChange
 import utils.removeAtNew
-import utils.useData
 import web.cssom.*
 import kotlin.uuid.Uuid
 
@@ -66,7 +66,7 @@ external interface ListItemRailGroupUUIDProps : Props {
 
 val ListItemRailGroupUUID = FC<ListItemRailGroupUUIDProps> { props ->
     val uuid = props.uuid
-    val railGroup by useData<RailGroup>("/api/railgroups/$uuid")
+    val railGroup by useRailGroupDefinition(uuid.toString())
 
     ListItem {
         sx {
@@ -90,7 +90,7 @@ external interface ListItemRailGroupUUIDAppendProps : Props {
 val ListItemRailGroupUUIDAppend = FC<ListItemRailGroupUUIDAppendProps> { props ->
     var inputValue by useState("")
     val uuid = if (Uuid.isValidUUIDString(inputValue)) Uuid.parse(inputValue) else null
-    val railGroup by useData<RailGroup>(uuid?.let { "/api/railgroups/$it" })
+    val railGroup by useRailGroupDefinition(uuid?.toString())
     val add = {
         uuid?.let {
             props.onAdd(it)
