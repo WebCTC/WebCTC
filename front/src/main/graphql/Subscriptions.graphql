@@ -1,7 +1,8 @@
-subscription WatchRailStates($request: PositionSubscription!) {
-  rails(request: $request) {
+subscription WatchRailFrames($request: PositionSubscription!) {
+  railFrames(request: $request) {
     epoch
-    snapshot
+    snapshotOffset
+    snapshotComplete
     entries {
       key { ...BlockPosition }
       seq

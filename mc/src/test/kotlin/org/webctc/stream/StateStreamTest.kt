@@ -1,5 +1,14 @@
 package org.webctc.stream
 
+import com.apollographql.apollo.api.Optional
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.withTimeout
+import org.webctc.adapter.graphql.input.PositionSubscription
+import org.webctc.adapter.graphql.resolver.Subscription
+import org.webctc.application.service.WorldStateStreams
 import org.webctc.domain.StateStream
 import org.webctc.domain.PositionSelections
 import org.webctc.domain.PositionTool
@@ -13,10 +22,49 @@ import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import org.webctc.common.types.*
+import org.webctc.common.types.rail.LargeRailData
 import kotlin.time.Duration.Companion.minutes
 import kotlin.uuid.Uuid
 
 class StateStreamTest : FunSpec({
+    test("rail frames finish the captured snapshot before replaying changes") {
+        val streams = WorldStateStreams()
+        val resolver = Subscription(testServerApplication(streams).koin.get(), streams)
+        val request = PositionSubscription(Optional.Absent, Optional.Absent, emptyList())
+        val rails = (0..256).associate { x ->
+            val position = PosInt(x, 64, 0)
+            position to LargeRailData(position, railMaps = emptyList())
+        }
+        streams.railStateStream.reset(rails)
+        resolver.rails(request).first().entries.size shouldBe 257
+
+        val occupied = PosInt(0, 64, 0)
+        val removed = PosInt(256, 64, 0)
+        val frames = withTimeout(5_000) {
+            resolver.railFrames(request).onEach { frame ->
+                if (frame.snapshotOffset == 0) {
+                    val changed = rails.getValue(occupied).copy(isTrainOnRail = true)
+                    streams.railStateStream.publish(rails - removed + (occupied to changed))
+                }
+            }.take(3).toList()
+        }
+
+        frames.map { it.snapshotOffset } shouldBe listOf(0, 256, null)
+        frames.map { it.snapshotComplete } shouldBe listOf(false, true, false)
+        frames.map { it.entries.size } shouldBe listOf(256, 1, 2)
+        frames[0].entries.first().value?.isTrainOnRail shouldBe false
+        frames[1].entries.single().value shouldNotBe null
+        frames[2].entries.map { it.seq } shouldBe listOf(1L, 1L)
+        frames[2].entries.map { it.value?.isTrainOnRail } shouldBe listOf(true, null)
+        frames.map { it.epoch }.distinct().size shouldBe 1
+
+        streams.railStateStream.reset(emptyMap())
+        val empty = resolver.railFrames(request).first()
+        empty.snapshotOffset shouldBe 0
+        empty.snapshotComplete.shouldBeTrue()
+        empty.entries.shouldBeEmpty()
+    }
+
     test("independent cursors and bounded history across keys") {
         val stream = StateStream<String, Int>(historyCapacity = 2)
         stream.reset(mapOf("a" to 1))

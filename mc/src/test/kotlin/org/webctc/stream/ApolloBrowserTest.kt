@@ -189,6 +189,20 @@ class ApolloBrowserTest : FunSpec({
                     )?.jsonPrimitive?.boolean
                     withClue(requests.toString()) { resumedFromCursor shouldBe true }
 
+                    // Withhold the tail of a replacement snapshot and disconnect after its first frame is visible.
+                    val filler = (1000..1254).associate { x ->
+                        val key = PosInt(x, 64, 0)
+                        key to LargeRailData(key, railMaps = emptyList())
+                    }
+                    devTools.evaluate("window.apolloFixture.holdRailTail = true")
+                    streams.railStateStream.reset(mapOf(railPos to rail) + filler + (distantPos to distantRail))
+                    devTools.waitFor("window.apolloFixture.heldRailTail && $railElement?.getAttribute('stroke') === 'white' && $distantElement === null")
+                    devTools.evaluate("window.apolloFixture.holdRailTail = false; window.apolloFixture.socket.close(4000, 'interrupt snapshot')")
+                    streams.railStateStream.reset(mapOf(distantPos to distantRail))
+                    devTools.waitFor("$railElement === null && $distantElement !== null")
+                    devTools.assertApollo("window.apolloFixture.railRequests.at(-1).epoch == null && " +
+                        "window.apolloFixture.railRequests.at(-1).cursors.length === 0")
+
                     devTools.evaluate("history.pushState(null, '', '/login'); window.dispatchEvent(new PopStateEvent('popstate'))")
                     devTools.waitFor("window.apolloFixture.completed")
                     println(devTools.evaluate("JSON.stringify(window.apolloFixture.trace)")?.jsonPrimitive?.content)
@@ -327,7 +341,7 @@ private class DevTools(private val socket: DefaultClientWebSocketSession) {
 
 private val captureApollo = """
     (() => {
-        const fixture = window.apolloFixture = { requests: [], runtimeRequests: [], pickerRequests: [], signalFields: [], trace: [], socket: null, id: null, completed: false };
+        const fixture = window.apolloFixture = { requests: [], railRequests: [], runtimeRequests: [], pickerRequests: [], signalFields: [], trace: [], socket: null, id: null, completed: false };
         const sockets = new WeakMap();
         let nextSocket = 0;
         window.WebSocket = new Proxy(WebSocket, {
@@ -339,6 +353,12 @@ private val captureApollo = """
                     socket.addEventListener('open', () => fixture.trace.push({ socket: index, type: 'open', url: socket.url }));
                     socket.addEventListener('message', event => {
                         const message = JSON.parse(event.data);
+                        const railFrame = message.payload?.data?.railFrames;
+                        if (fixture.holdRailTail && railFrame?.snapshotOffset > 0) {
+                            fixture.heldRailTail = true;
+                            event.stopImmediatePropagation();
+                            return;
+                        }
                         if (message.payload?.data?.positions?.snapshot) {
                             const request = fixture.pickerRequests.find(it => it.id === message.id);
                             if (request) request.initial = true;
@@ -366,6 +386,9 @@ private val captureApollo = """
                     window.apolloFixture.requests.push(text);
                     window.apolloFixture.socket = this;
                     window.apolloFixture.id = message.id;
+                }
+                if (message.type === 'subscribe' && message.payload.operationName === 'WatchRailFrames') {
+                    fixture.railRequests.push(message.payload.variables.request);
                 }
                 if (message.type === 'subscribe' && message.payload.operationName === 'WatchTeConRuntime') {
                     fixture.runtimeRequests.push(message.payload.variables);

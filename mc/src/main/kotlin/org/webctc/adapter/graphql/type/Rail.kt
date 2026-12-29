@@ -39,3 +39,10 @@ internal data class RailNeighbors(val startRP: Position, val endRP: Position)
 internal data class RailStateEntry(val key: Position, val seq: GraphLong, val value: RailState?)
 
 internal data class RailStateBatch(val epoch: String, val snapshot: Boolean, val entries: List<RailStateEntry>)
+
+internal data class RailStateFrame(
+    val epoch: String,
+    val snapshotOffset: Int?,
+    val snapshotComplete: Boolean,
+    val entries: List<RailStateEntry>,
+)

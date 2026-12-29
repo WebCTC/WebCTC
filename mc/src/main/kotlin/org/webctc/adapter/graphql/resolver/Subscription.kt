@@ -28,6 +28,7 @@ import org.webctc.adapter.graphql.type.RailGroupSubscription
 import org.webctc.adapter.graphql.type.RailState
 import org.webctc.adapter.graphql.type.RailStateBatch
 import org.webctc.adapter.graphql.type.RailStateEntry
+import org.webctc.adapter.graphql.type.RailStateFrame
 import org.webctc.adapter.graphql.type.SignalState
 import org.webctc.adapter.graphql.type.SignalStateBatch
 import org.webctc.adapter.graphql.type.SignalStateEntry
@@ -36,7 +37,15 @@ import org.webctc.adapter.graphql.type.toRequest
 import org.webctc.domain.PositionTool
 import org.webctc.application.service.PositionSelectionService
 import org.webctc.application.port.StateFeed
+import org.webctc.common.types.PosInt
+import org.webctc.common.types.StateEntry
+import org.webctc.common.types.rail.LargeRailData
 import kotlin.uuid.Uuid
+
+private const val RAILS_PER_FRAME = 256
+
+private fun StateEntry<PosInt, LargeRailData>.toGraphRailEntry() =
+    RailStateEntry(key.toGraphPosition(), seq, value?.let(::RailState))
 
 @GraphQLSubscription
 @Singleton
@@ -46,10 +55,26 @@ internal class Subscription(
 ) {
     fun rails(request: PositionSubscription): Flow<RailStateBatch> =
         streams.rails(request.toRequest()).map { batch ->
-            RailStateBatch(batch.epoch, batch.snapshot, batch.entries.map { entry ->
-                RailStateEntry(entry.key.toGraphPosition(), entry.seq, entry.value?.let(::RailState))
-            })
+            RailStateBatch(batch.epoch, batch.snapshot, batch.entries.map { it.toGraphRailEntry() })
         }
+
+    fun railFrames(request: PositionSubscription): Flow<RailStateFrame> = flow {
+        streams.rails(request.toRequest()).collect { batch ->
+            // StateFeed captures one snapshot and subscribes to live updates atomically.
+            // Slice that captured batch after leaving the stream lock, before GraphQL serialization.
+            var offset = 0
+            do {
+                val end = offset + minOf(RAILS_PER_FRAME, batch.entries.size - offset)
+                emit(RailStateFrame(
+                    batch.epoch,
+                    offset.takeIf { batch.snapshot },
+                    batch.snapshot && end == batch.entries.size,
+                    batch.entries.subList(offset, end).map { it.toGraphRailEntry() },
+                ))
+                offset = end
+            } while (offset < batch.entries.size)
+        }
+    }
 
     fun signals(request: PositionSubscription): Flow<SignalStateBatch> =
         streams.signals(request.toRequest()).map { batch ->

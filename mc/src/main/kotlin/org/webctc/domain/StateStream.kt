@@ -19,7 +19,7 @@ internal class StateStream<K, V : Any>(private val historyCapacity: Int = 4096) 
 
     @Synchronized
     fun reset(values: Map<K, V>) {
-        subscribers.forEach { it.cancel() }
+        val oldSubscribers = subscribers.toList()
         subscribers.clear()
         epoch = UUID.randomUUID().toString()
         history.clear()
@@ -28,6 +28,11 @@ internal class StateStream<K, V : Any>(private val historyCapacity: Int = 4096) 
         seededKeys.addAll(values.keys)
         values.forEach { (key, value) -> latest[key] = StateEntry(key, 0, value) }
         activeKeys = values.keys.toSet()
+        oldSubscribers.forEach {
+            // Drop the queued wake and finish normally so the transport can signal completion.
+            it.tryReceive()
+            it.close()
+        }
     }
 
     @Synchronized

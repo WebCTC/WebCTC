@@ -9,6 +9,7 @@ import org.webctc.common.types.StateBatch
 import org.webctc.common.types.StateEntry
 import org.webctc.common.types.rail.LargeRailData
 import org.webctc.common.types.rail.RailMapSwitchData
+import org.webctc.front.graphql.WatchRailFramesSubscription
 import react.FC
 import react.Key
 import react.Props
@@ -18,8 +19,9 @@ import react.memo
 import react.useEffectOnce
 import react.useMemo
 import react.useState
-import utils.collectApolloState
-import utils.railStatesSource
+import utils.collectApolloSubscription
+import utils.positionInput
+import utils.toDrawingEntries
 import kotlin.math.floor
 
 private const val TILE_SIZE = 256.0
@@ -137,16 +139,48 @@ internal val LiveRailLayer = memo(FC<Props> {
     useEffectOnce {
         val tiles = RailTiles()
         val job = MainScope().launch {
-            val applied = AppliedStates<PosInt, RailDrawing>(null)
-            collectApolloState(railStatesSource, applied::subscription) { batch ->
-                val changes = applied.apply(batch)
-                if (batch.snapshot || changes.isNotEmpty()) tilePaths = tiles.update(batch.snapshot, changes)
+            var applied = AppliedStates<PosInt, RailDrawing>(null)
+            var snapshot: RailSnapshot? = null
+            collectApolloSubscription(operation = {
+                if (snapshot != null) {
+                    // Provisional frames were displayed but never committed as a resume cursor.
+                    snapshot = null
+                    tilePaths = tiles.update(true, emptyList())
+                }
+                WatchRailFramesSubscription(applied.subscription().positionInput())
+            }) { data ->
+                val frame = data.railFrames
+                val entries = frame.toDrawingEntries()
+                val offset = frame.snapshotOffset
+                if (offset == null) {
+                    check(snapshot == null && !frame.snapshotComplete)
+                    val changes = applied.apply(StateBatch(frame.epoch, false, entries))
+                    if (changes.isNotEmpty()) tilePaths = tiles.update(false, changes)
+                } else {
+                    if (offset == 0) {
+                        check(snapshot == null)
+                        applied = AppliedStates(null)
+                        snapshot = RailSnapshot(frame.epoch)
+                    }
+                    val pending = checkNotNull(snapshot)
+                    check(pending.epoch == frame.epoch && offset == pending.entries.size)
+                    pending.entries.addAll(entries)
+                    if (frame.snapshotComplete) {
+                        applied.apply(StateBatch(frame.epoch, true, pending.entries))
+                        snapshot = null
+                    }
+                    tilePaths = tiles.update(offset == 0, entries)
+                }
             }
         }
         awaitCancellation { job.cancel() }
     }
     RailLayer { tiles = tilePaths }
 })
+
+private class RailSnapshot(val epoch: String) {
+    val entries = mutableListOf<StateEntry<PosInt, RailDrawing>>()
+}
 
 internal external interface StaticRailLayerProps : Props {
     var rails: List<LargeRailData>

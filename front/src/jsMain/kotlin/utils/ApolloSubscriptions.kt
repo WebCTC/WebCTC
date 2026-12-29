@@ -49,6 +49,15 @@ internal suspend fun <K, V : Any, D : Subscription.Data> collectApolloState(
     client: ApolloClient = apollo,
     beforeSubscribe: suspend (ApolloClient) -> Unit = {},
     apply: (StateBatch<K, V>) -> Unit,
+) = collectApolloSubscription({ source.createOperation(request()) }, client, beforeSubscribe) {
+    apply(source.decodeBatch(it))
+}
+
+internal suspend fun <D : Subscription.Data> collectApolloSubscription(
+    operation: () -> Subscription<D>,
+    client: ApolloClient = apollo,
+    beforeSubscribe: suspend (ApolloClient) -> Unit = {},
+    apply: (D) -> Unit,
 ) {
     var preparationComplete = false
     while (currentCoroutineContext().isActive) {
@@ -58,11 +67,10 @@ internal suspend fun <K, V : Any, D : Subscription.Data> collectApolloState(
                 preparationComplete = true
             }
             // Recreate the operation with the last applied cursor after every disconnect.
-            val operation = source.createOperation(request())
-            client.subscription(operation).toFlow().collect { response ->
+            client.subscription(operation()).toFlow().collect { response ->
                 currentCoroutineContext().ensureActive()
                 check(response.errors.isNullOrEmpty()) { "GraphQL subscription returned errors" }
-                apply(source.decodeBatch(response.dataOrThrow()))
+                apply(response.dataOrThrow())
             }
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
@@ -97,28 +105,22 @@ internal fun <K, V : Any, D : Subscription.Data> useKeyedStateSubscription(
     return states
 }
 
-private fun StateSubscription<PosInt>.positionInput() = PositionSubscription(
+internal fun StateSubscription<PosInt>.positionInput() = PositionSubscription(
     keys = Optional.presentIfNotNull(keys?.map { it.toInput() }),
     epoch = Optional.presentIfNotNull(epoch),
     cursors = Optional.present(cursors.map { PositionCursor(it.key.toInput(), it.seq) }),
 )
 
-internal val railStatesSource = ApolloStateSource(
-    { WatchRailStatesSubscription(it.positionInput()) },
-    { data ->
-        val batch = data.rails
-        StateBatch(batch.epoch, batch.snapshot, batch.entries.map { entry ->
-            StateEntry(entry.key.blockPosition.toPos(), entry.seq, entry.value?.let { rail ->
-                RailDrawing(rail.isTrainOnRail, rail.railMaps.map { segment ->
-                    RailSegment(
-                        segment.startRP.posX, segment.startRP.posZ,
-                        segment.endRP.posX, segment.endRP.posZ, segment.isNotActive == true,
-                    )
-                })
-            })
+internal fun WatchRailFramesSubscription.RailFrames.toDrawingEntries() = entries.map { entry ->
+    StateEntry(entry.key.blockPosition.toPos(), entry.seq, entry.value?.let { rail ->
+        RailDrawing(rail.isTrainOnRail, rail.railMaps.map { segment ->
+            RailSegment(
+                segment.startRP.posX, segment.startRP.posZ,
+                segment.endRP.posX, segment.endRP.posZ, segment.isNotActive == true,
+            )
         })
-    },
-)
+    })
+}
 
 internal val signalStatesSource = ApolloStateSource(
     { WatchSignalStatesSubscription(it.positionInput()) },

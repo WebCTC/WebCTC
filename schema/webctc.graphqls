@@ -310,6 +310,16 @@ type RailStateEntry {
   value: RailState
 }
 
+type RailStateFrame {
+  epoch: String!
+
+  snapshotOffset: Int
+
+  snapshotComplete: Boolean!
+
+  entries: [RailStateEntry!]!
+}
+
 type RailSwitchSetting {
   name: String!
 
@@ -350,6 +360,8 @@ type Subscription {
   positions(request: PositionSubscription!, target: ID!, tool: PositionTool!): PositionSelectionBatch!
 
   rails(request: PositionSubscription!): RailStateBatch!
+
+  railFrames(request: PositionSubscription!): RailStateFrame!
 
   signals(request: PositionSubscription!): SignalStateBatch!
 
